@@ -1,0 +1,159 @@
+shader_type canvas_item;
+render_mode unshaded;
+uniform float clock = 0.0;
+varying vec4 ink;
+// Procedural strips use X offsets of 2,4,...; native sprites retain the regular 0..1 UVs.
+void vertex(){ ink=COLOR; }
+float hash2(vec2 p){
+	vec3 h=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
+	h+=dot(h,h.yzx+33.33);
+	return fract((h.x+h.y)*h.z);
+}
+float noise(vec2 p){
+	vec2 i=floor(p), f=fract(p);
+	f=f*f*(3.0-2.0*f);
+	return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);
+}
+float turbulence(vec2 p){
+	return noise(p)*0.57+noise(p*2.17-3.0)*0.29+noise(p*4.6)*0.14;
+}
+#include "res://deployment.gdshaderinc"
+void fragment(){
+	if(UV.x>=41.9){
+		COLOR=vec4(lobby(UV-vec2(42.,0.),clock),1.);
+	}else if(UV.x>=39.9){
+		COLOR=vec4(deploy(UV-vec2(40.,0.),ink.rgb),ink.a);
+	}else if(UV.x>=1.9){
+		float kind=floor((UV.x+0.01)/2.0);
+		vec2 uv=vec2(UV.x-kind*2.0,UV.y);
+		vec2 p=uv*2.-1.;
+		float t=clock;
+		vec3 c=ink.rgb;
+		float a=1.;
+		float d=length(p);
+		if(kind<1.5){
+			// Heat advection along the direction of travel. Thin orange edge and white core.
+			float n=turbulence(vec2(uv.x*4.-t*6.,uv.y*6.+t*0.9));
+			float width=pow(max(0.,uv.x),0.65);
+			float h=width*(0.25+1.05*n)-abs(p.y+(n-0.5)*(1.-uv.x));
+			a=smoothstep(-0.085,0.14,h)*(1.-smoothstep(0.88,1.01,uv.x))*smoothstep(0.,0.16,uv.x);
+			c=mix(c*0.78,vec3(1.,0.68,0.025),smoothstep(0.03,0.33,h));
+			c=mix(c,vec3(1.,1.,0.82),smoothstep(0.29,0.63,h));
+		}else if(kind<2.5){
+			float n=turbulence(vec2(uv.x*3.8-t*4.,uv.y*4.));
+			float y=abs(p.y+0.26*sin(uv.x*15.-t*15.)*(1.-uv.x));
+			float line=abs(y-0.55*(1.-uv.x));
+			a=(exp(-4.*y)+0.77*exp(-24.*line)+0.27*n)*smoothstep(0.,0.54,uv.x)*(1.-smoothstep(0.85,1.,uv.x));
+			c=mix(c,vec3(1.),smoothstep(0.56,1.,a));
+		}else if(kind<3.5){
+			// Plasma gun with twin counter-rotating filaments.
+			float n=noise(vec2(uv.x*14.+t*11.,p.y*9.));
+			float h=abs(p.y)/mix(.16,1.,smoothstep(0.,.052,uv.x));
+			float e=abs(h-0.41-0.12*sin(uv.x*37.-t*18.));
+			float f=1.-smoothstep(0.18,0.38,h+n*0.1);
+			a=clamp(f+0.96*exp(-37.*e)+1.25*(1.-h)*(0.5+n),0.,1.);
+			a*=1.-smoothstep(.74,1.,h);
+			c=mix(c,vec3(1.),f*0.93+0.07*n);
+		}else if(kind<4.5){
+			// Reactor, charge glow and muzzle ignition.
+			float ray=exp(-42.*abs(p.y))*pow(max(0.,1.-abs(p.x)),1.45);
+			a=clamp(1.16*pow(max(0.,1.-d),2.)+ray,0.,1.);
+			c=mix(c,vec3(1.),smoothstep(0.36,0.95,a));
+		}else if(kind<5.5){
+			float angle=atan(p.y,p.x+0.00001);
+			float n=noise(vec2(cos(angle),sin(angle))*9.+d*4.-t*5.);
+			float r=abs(d-0.70+(n-0.5)*0.22);
+			a=(1.-smoothstep(0.72,1.,d))*(exp(-10.*r)+n*0.43);
+			c=mix(c,vec3(1.),exp(-32.*r));
+		}else if(kind<6.5){
+			vec2 h=p*vec2(5.2,3.);
+			vec2 q=min(abs(fract(h)-0.5),vec2(1.));
+			float tile=min(length(q),length(abs(fract(h+0.5)-0.5)));
+			float rim=pow(min(d,1.),3.);
+			a=(1.-smoothstep(.94,1.,d))*(0.28+0.45*rim+0.13*sin(t*9.-d*27.)+0.38*smoothstep(.32,.35,tile));
+			c=mix(c,vec3(0.84,1.,1.),0.78*rim);
+		}else if(kind>15.5){
+			// Advect the flame front away from the barrel, widening into a cone.
+			float x=uv.x;
+			float distortion=turbulence(vec2(x*5.-t*9.,p.y*4.+t*.8));
+			float billow=turbulence(vec2(x*11.-t*15.,p.y*7.+distortion*4.));
+			float curl=sin(9.*x-t*13.+distortion*3.)+.54*sin(21.*x-t*20.);
+			float rim=abs(p.y+x*(.42*(distortion-.5)+.12*curl))/(.12+x*(.78+.09*sin(t*22.-x*8.)));
+			float temp=1.-rim-.64*x+.85*(distortion-.35)+.48*(billow-.5);
+			a=smoothstep(-.14,.21,temp)*smoothstep(0.,.06,x)*(1.-smoothstep(.71,1.,x+.32*(.5-billow)+.07*curl));
+			a*=1.-smoothstep(.87,1.,x);
+			a*=1.-smoothstep(.85,1.,abs(p.y));
+			c=mix(vec3(1.,.07,.018),vec3(1.,.69,.03),smoothstep(.14,.62,temp));
+			c=mix(c,vec3(1.,1.,.88),smoothstep(.58,1.,temp));
+		}else if(kind>14.5){
+			// Bright pellet, black keyline, translucent halo. Diameter of the core is the grazing boundary.
+			float r=length(p*vec2(.92,1.06));
+			float edge=smoothstep(.46,.57,r);
+			float halo=exp(-7.*max(0.,r-.62))*(1.-smoothstep(.75,1.,r));
+			vec3 shell=mix(vec3(1.),c,smoothstep(.12,.42,r));
+			shell=mix(shell,vec3(.08,.025,.15),edge);
+			c=mix(shell,c,smoothstep(.59,.71,r));
+			a=1.-smoothstep(.59,.71,r)+.44*halo;
+		}else if(kind>13.5){
+			// A tapered crescent, hot inner edge and turbulent trailing filaments.
+			float h=1.-p.y*p.y;
+			float x=p.x-.53+1.28*p.y*p.y;
+			float tip=abs(x)/max(.02,h);
+			float eddy=turbulence(vec2(p.x*7.+t*12.,p.y*8.));
+			float tail=exp(-3.*abs(x))*(1.-smoothstep(-.21,.02,x));
+			a=(exp(-7.*tip)*2.+tail*eddy*1.55+.66*exp(-34.*abs(x+.26*h)))
+				*smoothstep(0.,.24,h)*smoothstep(-1.,-.72,p.x);
+			c=mix(c,vec3(1.,.96,.9),exp(-9.*tip));
+		}else if(kind>12.5){
+			// Compressed air rolls off each side of the dash.
+			float f=uv.x;
+			float line=abs(abs(p.y)-.68*(1.-f)-.08*sin(f*13.-t*18.));
+			a=(exp(-45.*line)+.36*exp(-11.*line)+.21*exp(-5.*abs(p.y)))
+				*smoothstep(.0,.42,f)*(1.-smoothstep(.75,1.,f));
+			c=mix(c,vec3(1.),exp(-54.*line));
+		}else if(kind>11.5){
+			// Split diagonal incision and secondary sparks.
+			float taper=1.-abs(p.x);
+			float y=abs(p.y+sin(uv.x*3.14)*.14);
+			float line=exp(-21.*y/max(.06,taper));
+			float side=abs(y-.31*taper);
+			a=2.4*line+taper*(.54*exp(-4.*y)+exp(-43.*side)*noise(p*13.+t));
+			c=mix(c,vec3(1.),min(1.,line*2.));
+		}else if(kind>10.5){
+			float turn=atan(p.y,p.x+.00001)/6.283185;
+			float ramp=fract(turn*12.-t*1.8);
+			float plate=step(.11,ramp)*(1.-smoothstep(.06,.069,abs(d-.7)));
+			float ticks=step(.64,fract(turn*48.+t*2.))*(1.-smoothstep(.013,.025,abs(d-.88)));
+			a=.8*plate+.75*ticks+exp(-91.*abs(d-.56));
+			c=mix(c,vec3(1.),.72*plate*ramp);
+		}else if(kind>9.5){
+			float theta=atan(p.y,p.x+.00001);
+			float whirl=theta*3.+d*7.-t*14.;
+			float ridge=abs(d-.67-.12*sin(whirl));
+			float foam=noise(p*18.-t*3.);
+			a=(exp(-49.*ridge)+.58*exp(-8.*ridge)*foam+.46*exp(-74.*abs(d-.87)))*(1.-smoothstep(.89,1.,d));
+			c=mix(c,vec3(.94,1.,1.),exp(-69.*ridge));
+		}else if(kind>8.5){
+			// Twin wave crests along the length of Shizuku's slash.
+			float swell=sin(uv.x*16.-t*12.)*.06;
+			float ridge=abs(uv.y-.79-swell);
+			float spray=noise(uv*vec2(22.,11.)+t);
+			a=smoothstep(.0,.51,uv.x)*(exp(-39.*ridge)+.67*exp(-23.*abs(ridge-.11))+
+				.66*spray*smoothstep(.23,.75,uv.y))*(1.-smoothstep(.90,1.,uv.y));
+			c=mix(vec3(.015,.23,.9),vec3(.12,.97,1.),spray);
+			c=mix(c,vec3(1.),exp(-41.*ridge));
+		}else{
+			// Ribbon runs from oldest to newest on X. Y goes from hilt to tip.
+			float n=turbulence(vec2(uv.x*8.-t*4.,uv.y*8.+t*0.6));
+			float ridge=uv.y-0.76+0.34*(n-0.45)*(1.-uv.x);
+			float hot=1.-smoothstep(0.0,0.19,abs(ridge));
+			a=smoothstep(0.,0.78,uv.x+n*0.68-0.39)*smoothstep(0.,0.31,uv.x)*smoothstep(0.,0.35,uv.y)*(1.-smoothstep(0.72+0.2*n,1.,uv.y));
+			if(kind<7.5){
+				c=mix(vec3(.91,.055,.01),vec3(1.,.67,.035),smoothstep(.29,.78,n*.63+hot*.64));
+				a*=smoothstep(.27,.66,n+uv.x*0.38);
+			}else{a*=0.33+0.72*hot+0.24*n;}
+			c=mix(c,vec3(1.,1.,.93),smoothstep(.68,1.,hot));
+		}
+		COLOR=vec4(c,clamp(a,0.,1.)*ink.a);
+	}
+}
