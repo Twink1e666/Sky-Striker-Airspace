@@ -56,7 +56,7 @@ func run():
 		expect(g.dash_dir==Vector2.UP,"cooldown enforced")
 	start(1)
 	g.evade(Vector2.UP)
-	g.kit.tick(.81)
+	g.kit.tick(1.81)
 	g.change_form(4)
 	expect(g.cd("dash_cd")==.9,"swapping cannot reset dash")
 	g.hp=800
@@ -83,21 +83,21 @@ func run():
 	g.hurt(150)
 	g.guarding=false
 	expect(g.reservoir==1,"stored block")
-	g.kit.tick(.81)
+	g.kit.tick(1.81)
 	g.change_form(2)
 	expect(g.route_name=="蒸汽爆破" and g.reservoir==0,"pair")
 	while g.menu: g.cancel_menu()
-	g.kit.tick(.81)
+	g.kit.tick(1.81)
 	key(KEY_Q)
 	key(KEY_0)
 	expect(g.kit.form==0 and g.queued_cut.heavy,"manual release")
-	g.kit.tick(8.)
+	g.kit.tick(14.)
 	expect(g.kit.stock==g.Kit.STOCK and g.kit.valid(g.counts),"passive repair conserves stock")
 	for old in range(1,5):
 		for f in range(1,5):
 			if f==old: continue
 			start(old)
-			g.kit.tick(.81)
+			g.kit.tick(1.81)
 			g.change_form(f)
 			expect(g.route_name==g.ROUTES[old][f] and g.kit.valid(g.counts),"pair %d to %d"%[old,f])
 	start()

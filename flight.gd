@@ -344,7 +344,6 @@ func _process(delta):
 	super(delta)
 	home_step(delta)
 	var sortie=lesson<0 and screen in ["fight","pause"]
-	audio.set_spray(screen=="fight" and spraying and not menu and not cutin_left and not cd("attack"))
 	audio.score_step(phase if sortie else 0,screen=="pause",minf(delta,0.05))
 	position=Vector2(sin(real_t*151),cos(real_t*127))*shake*0.48 if screen=="fight" and menu=="" and cutin_left<=0 else Vector2.ZERO
 
@@ -925,7 +924,7 @@ func hud():
 	mid(483,72,ceili(hp),16)
 	mid(483,94,int(energy),15,ICE)
 	disc(Vector2(63,155),36,PANEL)
-	ring(Vector2(63,155),34,GOLD,3,-PI/2,-PI/2+TAU*clampf(1-kit.swap_cd/(.8 if kit.sortie else 2.),0.002,1))
+	ring(Vector2(63,155),34,GOLD,3,-PI/2,-PI/2+TAU*clampf(1-kit.swap_cd/kit.swap_duration,0.002,1))
 	mid(63,164,"Q" if kit.swap_cd<=0 else "%.1f"%kit.swap_cd,24,GOLD)
 	for i in 4:
 		var fixed=i==3
@@ -1116,7 +1115,7 @@ func guide():
 	label(198,596,"格挡前 0.5 秒免伤，雫空衰减较慢。松开 E 满 0.3 秒恢复。",16,ICE)
 	label(718,596,"牌库 %d    墓地 %d    回收 %d%%"%[kit.deck.size(),kit.grave.size(),supply],16,ICE)
 	label(198,628,"异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
-	label(872,628,"标记 12 秒，冷却 24 秒，集齐三枚再击翻倍",15,GOLD)
+	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
 	label(198,703,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
 	label(1010,703,"Backspace  返回整备",17,GOLD)

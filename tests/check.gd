@@ -209,7 +209,7 @@ func run():
 	var before=g.stagger
 	g.strike(100,100)
 	check(g.boss_hp==prev-120 and g.stagger==before+140,"swap boosts")
-	g.kit.tick(13)
+	g.kit.tick(25)
 	g.cutin_left=0
 	g.change_form(1)
 	check(g.cutin_left==0,"repeat deployment without intro")
@@ -219,9 +219,9 @@ func run():
 	g.change_form(1)
 	g.change_form(3)
 	check(k.form==1 and k.stock[1]==1,"global CD")
-	k.tick(2.1)
+	k.tick(3.1)
 	g.change_form(3)
-	check(k.used[1]==1 and k.lock[1]>11,"independent CD")
+	check(k.used[1]==1 and k.lock[1]==24,"independent CD")
 	g.cast(put_card(1))
 	check(k.lock[1]==0 and k.swap_cd==0,"reset swap cooldowns")
 	g.change_form(2)

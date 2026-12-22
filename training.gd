@@ -203,7 +203,6 @@ func run_option(id):
 
 func _process(delta):
 	if lab and screen=="fight":
-		if console_open or wait_release or frozen: audio.set_spray(false)
 		if console_open or wait_release:
 			wait_release=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 			queue_redraw()

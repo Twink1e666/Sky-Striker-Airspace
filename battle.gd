@@ -39,6 +39,8 @@ var last_loss=0.
 const MAX_EN=1500.
 var energy=MAX_EN:
 	set(value): energy=clampf(value,0.,MAX_EN)
+const MARK_COUNT=4
+const MARK_TRUE_DAMAGE=3000.
 const MARK_TIME=12.
 const MARK_COOLDOWN=2.*MARK_TIME
 const MARK_WIND=.25
@@ -872,15 +874,20 @@ func mark_weight(marks,f,attacker,burst):
 	if marks.has(0) and (burst or attacker!=0): weight+=.5
 	return weight*2. if burst else weight
 
-# X multiplies damage, Y multiplies stagger. A shot still in flight may pop a full set,
-# but cannot add a mark for a frame that has already been unequipped.
+# Damage and stagger multipliers, then flat true damage after all mitigation.
+const NO_MARK_BONUS=Vector3(1.,1.,0.)
+
 func mark_hit(target,at,f):
+	if f!=kit.form: return NO_MARK_BONUS
 	if not target.has("marks"):
 		target.marks={}
 		target.mark_ready={}
 	var marks=active_marks(target)
-	var burst=marks.size()>=3
-	if not burst and f!=kit.form: return Vector2.ONE
+	var applied=not marks.has(f) and t>=target.mark_ready.get(f,0.)
+	if applied:
+		marks[f]=t+MARK_TIME
+		target.mark_ready[f]=t+MARK_COOLDOWN
+	var burst=applied and marks.size()==MARK_COUNT
 	var wind=mark_weight(marks,1,f,burst)
 	var fire=mark_weight(marks,2,f,burst)
 	var water=mark_weight(marks,3,f,burst)
@@ -895,13 +902,10 @@ func mark_hit(target,at,f):
 		effects.back().forms=marks.keys()
 		marks.clear()
 		if not cd("resound"):
-			audio.cue("resonance")
+			audio.cue("chain")
 			timers.resound=.12
 		shake=maxf(shake,3.)
-	elif t>=target.mark_ready.get(f,0.):
-		marks[f]=t+MARK_TIME
-		target.mark_ready[f]=t+MARK_COOLDOWN
-	return Vector2(1.+MARK_WIND*wind,1.+MARK_FIRE*fire)
+	return Vector3(1.+MARK_WIND*wind,1.+MARK_FIRE*fire,MARK_TRUE_DAMAGE if burst else 0.)
 
 func incoming_scale(emitter):
 	var target=boss_mark if emitter==null else emitter
@@ -914,7 +918,7 @@ func incoming_scale(emitter):
 func hit_unit(m,amount,f=-1):
 	if m.hp<=0 or m.ally>0 or amount<=0: return
 	var bonus=mark_hit(m,m.p,kit.form if f<0 else f)
-	m.hp-=amount*bonus.x
+	m.hp-=amount*bonus.x+bonus.z
 
 func regenerate(dt):
 	energy+=50.*dt
@@ -949,6 +953,7 @@ func weapon_step(dt):
 	spray_tick-=fuel/600.
 	if spray_tick<=.00001:
 		spray_tick+=.1
+		audio.cue("shot")
 		for m in mobs:
 			if m.ally<=0 and m.hp>0 and in_flame(m.p,22):
 				hit_unit(m,134.)
@@ -986,7 +991,7 @@ func wind_laser(axis,power,charged):
 	effects.back().r=lerpf(1.75,2.8,extra) if charged else .39
 	effects.back().life=.23 if charged else .09
 	effects.back().maxlife=effects.back().life
-	audio.cue("laser" if charged else "shot")
+	audio.cue("gust" if charged else "shot")
 	var w=lerpf(21.,34.,extra) if charged else 6
 	var landed=false
 	for m in mobs:
@@ -1254,10 +1259,10 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 			if not core:
 				poise*=0.4
 				timers.glance=0.32
-	var bonus=Vector2.ONE if source=="burn" or dmg<=0 else mark_hit(boss_mark,boss,f)
+	var bonus=NO_MARK_BONUS if source=="burn" or dmg<=0 else mark_hit(boss_mark,boss,f)
 	if source=="burn": source="melee"
 	poise*=bonus.y
-	var dealt=minf(boss_hp,(dmg*scale+(55 if fire_hit else 0))*bonus.x)
+	var dealt=minf(boss_hp,(dmg*scale+(55 if fire_hit else 0))*bonus.x+bonus.z)
 	boss_hp-=dealt
 	if not cd("damage_window"): burst_damage=0
 	burst_damage+=dealt
@@ -1536,7 +1541,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 	if firing and cd("windup")==0 and cd("broken")==0:
 		timers.beam=0.59
 		timers.hamp_hit=0
-		audio.cue("laser")
+		audio.cue("boom")
 		shake=6
 	if cd("beam")>0:
 		for lane in beam_lanes:

@@ -81,7 +81,7 @@ func change_form(f,immediate=false):
 	super(f,immediate)
 	if arena==Arena.LEGACY or kit.form==old: return
 	reservoir=0
-	if cd("cascade"): kit.swap_cd=.24
+	if cd("cascade"): kit.start_swap_cooldown(1.24)
 	if not old: return
 	var scale_by=1.35 if kit.grave.size()>=9 else 1.
 	var axis=aim()

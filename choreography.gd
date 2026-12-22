@@ -627,7 +627,7 @@ func draw_stamp(target,at):
 		ring(p,8.,Color(c,.22),1.2)
 		ring(p,8.,c,1.65,-PI/2,-PI/2+TAU*(marks[f]-t)/MARK_TIME)
 		insignia(p,f,c)
-		if marks.size()>=3: ring(p,9.6,Color(WHITE,.53+.36*sin(t*10)),1.)
+		if marks.size()==MARK_COUNT-1: ring(p,9.6,Color(WHITE,.53+.36*sin(t*10)),1.)
 		p.x+=20.
 
 func ordnance():
@@ -711,9 +711,10 @@ func ordnance():
 			"resonance":
 				for i in e.forms.size():
 					var hue=Color(mark_color(e.forms[i]),k)
-					var angle=TAU*i/3.+k*.8
-					ring(e.p,maxf(2.,r),hue,3*k,angle,angle+1.84)
-					insignia(e.p+Vector2.from_angle(angle+.92)*r,e.forms[i],hue,1.5)
+					var arc=TAU/e.forms.size()
+					var angle=arc*i+k*.8
+					ring(e.p,maxf(2.,r),hue,3*k,angle,angle+arc*.88)
+					insignia(e.p+Vector2.from_angle(angle+arc*.44)*r,e.forms[i],hue,1.5)
 				plasma(4,e.p,156*k,66*k,c)
 			"detonation":
 				plasma(5,e.p,2.6*r,2.6*r,c)

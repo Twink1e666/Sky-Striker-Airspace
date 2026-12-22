@@ -59,22 +59,27 @@ func boss_marks():
 	check(g.boss_mark.marks.keys()==[0,2,4] and g.stagger==120.,"third mark arms without consuming earlier marks")
 	g.strike(46.,0.,false,null,false,"burn",2)
 	check(g.boss_mark.marks.size()==3,"burn cannot consume marks")
+	g.strike(80.,40.)
+	check(g.boss_mark.marks.size()==3 and g.stagger==190.,"same color cannot supply a fourth mark")
+	g.fit(1)
 	before=g.boss_hp
 	g.energy=0
 	g.hp=900
 	g.strike(80.,40.)
-	check(g.boss_mark.marks.is_empty() and before-g.boss_hp==100. and g.stagger==220.,"same-form detonation doubles all three weights")
+	check(g.boss_mark.marks.is_empty() and before-g.boss_hp==3140. and g.stagger==290.,"fourth distinct color doubles all four weights and adds true damage")
 	check(g.energy==60. and g.hp==945. and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
 	g.strike(80.,40.)
-	check(g.boss_mark.marks.is_empty() and g.stagger==260.,"no repeated burst or cooldown reset")
+	check(g.boss_mark.marks.is_empty() and g.stagger==330.,"no repeated burst or cooldown reset")
 	g.t+=3.
 	check(g.incoming_scale(null)==1.,"detonation debuff expires")
 
-func any_trigger():
+func fourth_color():
 	for form in 5:
 		setup(1)
 		var target=g.mobs[0]
-		for f in [1,3,4]:
+		var colors=[1,2,3,4] if form else [0,1,3,4]
+		for f in colors:
+			if f==form: continue
 			g.fit(f)
 			g.hit_unit(target,10)
 		g.fit(form)
@@ -82,8 +87,10 @@ func any_trigger():
 		g.hp=1000
 		var before=target.hp
 		g.hit_unit(target,100)
-		check(before-target.hp==150. and g.energy==120. and g.hp==1030. and target.marks.is_empty(),"all forms can detonate %d"%form)
-		check(is_equal_approx(g.incoming_scale(target),.6),"water burst weakens only this target")
+		check(before-target.hp==(3150. if form else 3175.) and target.marks.is_empty(),"fourth color %d detonates immediately"%form)
+		check(g.energy==(120. if form else 180.) and g.hp==(1030. if form else 1045.),"includes fourth mark rewards")
+		check(is_equal_approx(g.incoming_scale(target),.6 if form else .4),"water burst weakens only this target")
+		check(target.mark_ready[form]==24.,"triggering mark also goes on cooldown")
 
 	setup(1)
 	for f in [1,2,4]:
@@ -91,7 +98,51 @@ func any_trigger():
 		g.hit_unit(g.mobs[0],10)
 	g.fit(0)
 	g.hit_unit(g.mobs[0],10,4)
-	check(g.mobs[0].marks.is_empty(),"a shot already in flight can consume a full set")
+	check(g.mobs[0].marks.keys()==[1,2,4],"late projectile does not add a new color")
+	g.t=12.
+	g.hit_unit(g.mobs[0],10)
+	check(g.mobs[0].marks.keys()==[0],"expired marks cannot count towards a burst")
+
+	# Against HAMP the ordinary hit is reduced by both mode and plating.
+	for broken in [false,true]:
+		g.start_lab(2)
+		g.mode=1
+		g.plating=1300
+		g.timers.clear()
+		for f in [1,2,3]:
+			g.fit(f)
+			g.strike(10.,0.,false,g.boss.y,false,"gun")
+		g.fit(4)
+		if broken: g.timers.broken=2.
+		var before=g.boss_hp
+		g.strike(100.,0.,false,g.boss.y,false,"gun")
+		var ordinary=150.*(1.3 if broken else 1.16*.4)
+		check(is_equal_approx(before-g.boss_hp-ordinary,3000.),"true damage bypasses mitigation and vulnerability")
+
+func swap_timing():
+	for f in range(1,5):
+		var k=g.Kit.new()
+		k.sortie=true
+		k.equip(f)
+		k.tick(1.79)
+		check(k.blocked(0)!="","global cooldown still running")
+		k.tick(.02)
+		check(k.blocked(0)=="","global cooldown ends at 1.8s")
+		k.equip(0)
+		var delay=[0.,10.,14.,12.,13.][f]
+		check(k.lock[f]==delay,"doubled delay for form %d"%f)
+		k.tick(delay-.01)
+		check(k.blocked(f)!="" and k.used[f]==1,"unavailable before recharge")
+		k.tick(.02)
+		check(k.blocked(f)=="" and k.stock[f]==k.STOCK[f],"form recharges at the deadline")
+	setup(1)
+	g.kit.grave.resize(9)
+	g.change_form(3)
+	check(g.kit.swap_cd==1.55 and g.kit.swap_duration==1.55,"grave bonus still reduces swap time")
+	g.kit.unlock()
+	g.timers.cascade=2.
+	g.change_form(4)
+	check(g.kit.swap_cd==1.24 and g.kit.swap_duration==1.24,"Linkage cooldown and dial")
 
 func columns_and_modes():
 	g.start_lab(2)
@@ -133,14 +184,11 @@ func columns_and_modes():
 	check(not g.cd("resist_notice"),"no warning on Zeke melee weakness")
 
 func samples():
-	for key in ["shot","laser","alert","boom","shift","gust","splash","punch","kindle","resonance","cut","clang"]:
+	for key in ["shot","alert","boom","shift","gust","splash","punch","kindle"]:
 		var clip=g.audio.bank[key]
-		check(clip is AudioStreamOggVorbis and clip.resource_path.begins_with("res://score/effects/") and clip.get_length()>.05,key+" file sample")
-	g.audio.muted=false
-	g.audio.set_spray(true)
-	check(g.audio.spray_player.playing,"spray sample starts")
-	g.audio.muted=true
-	check(not g.audio.spray_player.playing,"mute stops spray")
+		check(clip is AudioStreamWAV and clip.resource_path.begins_with("res://score/classic/") and clip.get_length()>.05,key+" classic sample")
+	for key in ["cut","clang","latch","vector"]:
+		check(g.audio.bank.has(g.audio.VARIANTS[key][0]),key+" sound alias")
 
 func run():
 	root.add_child(g)
@@ -151,7 +199,8 @@ func run():
 	mark_lifetime()
 	water_source()
 	boss_marks()
-	any_trigger()
+	fourth_color()
+	swap_timing()
 	columns_and_modes()
 	samples()
 	print("MARKS ",count," failures ",errors)

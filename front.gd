@@ -173,7 +173,7 @@ func fire_pattern(m):
 		"sniper":
 			var end=m.p+m.vector*1590.
 			ray_flash(m.p,end,Color("ffae38"))
-			audio.cue("laser")
+			audio.cue("shot")
 			if Geometry2D.get_closest_point_to_segment(pos,m.p,end).distance_to(pos)<=9:
 				hurt(MID,true,220,m)
 			m.fire=3.7
@@ -741,7 +741,7 @@ func zeke_step(dt,firing):
 	if firing and not cd("windup"):
 		timers.beam=.32
 		beam_hit=false
-		audio.cue("laser")
+		audio.cue("impact")
 		shake=4
 	if cd("beam"):
 		if beam_hit: return
@@ -857,7 +857,7 @@ func column_step(dt):
 		if col.left>0: continue
 		if not col.fired:
 			col.fired=true
-			audio.cue("laser")
+			audio.cue("impact")
 			timers.kickback=.16
 			shake=maxf(shake,3.)
 		if not col.hit and absf(pos.x-col.x)<=COLUMN_HALF:

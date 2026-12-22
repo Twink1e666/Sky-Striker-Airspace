@@ -22,7 +22,7 @@ const DESC = [
 const TINT = ["b9eeff","58ffbf","ff7750","54caff","ffbf54"]
 const MOUNT = [-1, 4, 2, 3, 5]
 const STOCK = [0,2,1,2,1]
-const DELAY = [0,12,20,15,18]
+const DELAY = [0,24,40,30,36]
 const TRAIT = ["红色刀波 · 剑术", "分裂导弹 · 激光", "爆炎刀波 · 失衡追击", "水刃回旋 · 护体", "施法 +150 · 强控"]
 const MELEE_DAMAGE = [0.80,0.50,1.45,0.70,0.85]
 const GUN_DAMAGE = [0.80,1.35,1.0,0.70,0.85]
@@ -45,7 +45,8 @@ var mode_b=false
 var form := 0
 var swap_cd := 0.0
 var sortie=false
-const RECHARGE=[0.,5.,7.,6.,6.5]
+const RECHARGE=[0.,10.,14.,12.,13.]
+var swap_duration:=1.8
 
 func _init(counts = DEFAULT):
 	for i in counts.size():
@@ -100,6 +101,10 @@ func blocked(f):
 	if maxf(swap_cd,lock[f]) > 0: return "%.1f 秒" % maxf(swap_cd,lock[f])
 	return ""
 
+func start_swap_cooldown(seconds):
+	swap_duration=seconds
+	swap_cd=seconds
+
 func equip(f):
 	if form:
 		used[form] += 1
@@ -108,7 +113,7 @@ func equip(f):
 		stock[f] -= 1
 	form = f
 	mode_b=f==2
-	swap_cd = (.55 if grave.size()>=9 else .8) if sortie else (1.4 if grave.size()>=9 else 2.0)
+	start_swap_cooldown((1.55 if grave.size()>=9 else 1.8) if sortie else (2.4 if grave.size()>=9 else 3.0))
 
 func recover(f):
 	if used[f] > 0:
