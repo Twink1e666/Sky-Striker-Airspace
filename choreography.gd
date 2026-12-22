@@ -798,6 +798,18 @@ func ordnance():
 				plasma(15,Vector2.ZERO,diameter,diameter,tint)
 				reset_view()
 				continue
+			if s.kind=="tide":
+				var fade=clampf((TIDE_RANGE-s.get("distance",0.))/106.,0.,1.)
+				var aqua=Color("35caff",fade)
+				draw_set_transform(s.p,s.v.angle())
+				plasma(14,Vector2(-12,0),63,78,aqua)
+				draw_arc(Vector2(-26,0),32,-1.27,1.27,22,Color("d5ffff",fade),2.3,true)
+				for j in 5:
+					var side=1 if j%2 else -1
+					var u=fmod(s.age*3.+j*.37,1.)
+					draw_circle(Vector2(-14.-43.*u,side*(18.+j*3.+sin(u*PI)*5.)),2.6-u,Color(aqua,(1.-u)*fade))
+				reset_view()
+				continue
 			if s.kind in ["scarlet","flare","crescent","heatwave"]:
 				var fire=s.kind in ["flare","heatwave"]
 				var fade=clampf((FLARE_RANGE-s.get("distance",0.))/106.,0,1) if fire else 1.

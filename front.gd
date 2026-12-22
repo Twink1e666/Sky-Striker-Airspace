@@ -2,7 +2,7 @@ extends "res://tactics.gd"
 
 const SECTOR=4
 const WAVES=[8,10,12,14,12,14,16,18]
-const ZEKE_HP=62000.
+const ZEKE_HP=65100.
 const CUT_RANGE=248.
 const CUT_HALF=1.14
 var wave_index=0
@@ -182,13 +182,15 @@ func fire_pattern(m):
 			m.fire=4.8
 		"medic":
 			if arena==Arena.HAMP and not cd("broken") and m.p.distance_to(boss)<440:
-				boss_hp=minf(BOSS_HP,boss_hp+140)
+				boss_hp=minf(BOSS_HP,boss_hp+70)
 				old_health=maxf(old_health,boss_hp)
 				fx("repair_ray",m.p,Color("4bff94"),1,.42)
 			for unit in mobs:
 				if unit!=m and unit.ally<=0 and unit.hp>0 and m.p.distance_to(unit.p)<390:
-					unit.hp=minf(unit.max_hp,unit.hp+75)
-					fx("heal",unit.p,Color("61ffbb"),75,.48)
+					var repair=minf(37.5,unit.max_hp-unit.hp)
+					if repair>0:
+						unit.hp+=repair
+						fx("heal",unit.p,Color("61ffbb"),repair,.48)
 			fx("nova",m.p,Color("5dffc7"),390,.46)
 			m.fire=4.4
 
@@ -260,9 +262,9 @@ func swarm_step(dt):
 		wave_index+=1
 		if wave_index<WAVES.size():
 			if wave_index==SECTOR:
-				hp=minf(MAX_HP,hp+300)
+				hp=minf(MAX_HP,hp+150)
 				kit.unlock()
-				energy+=MAX_EN*.5
+				energy+=MAX_EN*.25
 			spawn_wave()
 		else: enter_zeke()
 
@@ -276,8 +278,8 @@ func enter_zeke():
 	boss=Vector2(1180 if pos.x<720 else 260,393)
 	boss_hp=ZEKE_HP
 	old_health=ZEKE_HP
-	hp=minf(MAX_HP,hp+260)
-	energy+=MAX_EN*.5
+	hp=minf(MAX_HP,hp+130)
+	energy+=MAX_EN*.25
 	kit.unlock()
 	for f in range(1,5):
 		if kit.stock[f]==0: kit.recover(f)

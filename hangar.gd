@@ -3,7 +3,8 @@ extends RefCounted
 # Only the three hand slots count as cards. A mounted weapon never enters this ledger.
 const FORMS = ["零衣", "飒天", "燎里", "雫空", "魁奈"]
 const CARDS = ["交闪", "连刀", "烈火再燃", "干扰波", "矢量冲击波", "黑寡妇抓锚", "剪除交刀", "大黄蜂无人机", "鹰式助推器", "虎鲨炮","大力神基地","多任务战刀机","零区"]
-const COST = [0,0,450,450,450,450,0,0,0,0,0,0,0]
+const HAND_COST=150
+const MOUNT_COST=450
 const DESC = [
 	"检索牌库并立即填槽。强化时可选两次，满槽时预留下一张。",
 	"清除全部换装冷却，下一次换装后增伤。强化提高幅度与时长。",
@@ -22,8 +23,8 @@ const DESC = [
 const TINT = ["b9eeff","58ffbf","ff7750","54caff","ffbf54"]
 const MOUNT = [-1, 4, 2, 3, 5]
 const STOCK = [0,2,1,2,1]
-const DELAY = [0,24,40,30,36]
-const TRAIT = ["红色刀波 · 剑术", "分裂导弹 · 激光", "爆炎刀波 · 失衡追击", "水刃回旋 · 护体", "施法 +150 · 强控"]
+const DELAY = [0,27,43,33,39]
+const TRAIT = ["红色刀波 · 剑术", "分裂导弹 · 激光", "爆炎刀波 · 失衡追击", "水刃回旋 · 护体", "施法 +75 · 强控"]
 const MELEE_DAMAGE = [0.80,0.50,1.45,0.70,0.85]
 const GUN_DAMAGE = [0.80,1.35,1.0,0.70,0.85]
 const DEFAULT = [2,2,1,1,2,2,2,1,1,2,1,1,2]
@@ -45,7 +46,7 @@ var mode_b=false
 var form := 0
 var swap_cd := 0.0
 var sortie=false
-const RECHARGE=[0.,10.,14.,12.,13.]
+const RECHARGE=[0.,13.,17.,15.,16.]
 var swap_duration:=1.8
 
 func _init(counts = DEFAULT):

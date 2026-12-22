@@ -4,7 +4,7 @@ extends "res://tests/front.gd"
 func play_hand():
 	if g.kit.grave.size()>=12: key(KEY_B)
 	elif g.supply>=100 and not g.cd("restock"): key(KEY_G)
-	else:
+	elif g.energy>=g.Kit.HAND_COST:
 		for i in 3:
 			if g.kit.hand[i]<0 or (g.kit.hand[i]==7 and g.shield): continue
 			key(g.HAND_KEYS[i])
@@ -51,10 +51,22 @@ func attempt(form):
 				g.stick=-g.stick
 		var slash=g.z_slash>0 and g.z_slash<.1 and gap<248
 		var beam=g.cd("windup") and g.cd("windup")<.1
-		defend(slash or beam or imminent() or g.special=="slice")
-		if form==1 and gap<315 and not g.cd("dash_cd"):
+		var threat=slash or beam or imminent() or g.special=="slice"
+		if form==1:
+			# Avoid sweeping into the active laser or a pellet while strafing.
+			if g.cd("beam") and not g.beam_hit: threat=true
+			for shot in g.shots:
+				if not shot.hostile: continue
+				var relative=shot.v-g.stick*480.
+				var near=Geometry2D.get_closest_point_to_segment(g.pos,shot.p,shot.p+relative*.1)
+				if near.distance_to(g.pos)<shot.get("radius",34 if shot.kind=="crescent" else 12):
+					threat=true
+					break
+		if form==1 and threat and not g.cd("inv") and not g.cd("hurt") and g.energy>=g.dash_price():
+			# Stay at missile range. Use paid dodges along the pilot's escape path.
 			g.evade(g.stick)
-		if frame%30==0 and form and g.energy>=46 and not g.kit.mount_cd[form]: key(KEY_4)
+		defend(threat)
+		if frame%30==0 and form and g.energy>=g.Kit.MOUNT_COST and not g.kit.mount_cd[form]: key(KEY_4)
 		if not g.cd("attack") and not g.block: g.attack((g.chain=="" or g.chain=="RL") if form==1 else g.can_finish(),false)
 		step(1)
 	print("End: ",g.Kit.FORMS[form]," ",g.screen," ejection=",g.revived," hp=",g.hp," remaining=",roundi(g.boss_hp)," time=",roundi(g.t)," counter=",roundi(read_frames/60.))

@@ -242,6 +242,7 @@ func simulate(dt):
 		kit.slots.fill(0.)
 		kit.mount_cd.fill(0.)
 		timers.dash_cd=0
+		timers.barrier_cd=0
 		timers.restock=0
 	super(dt)
 	if lab and infinite: energy=MAX_EN
@@ -336,7 +337,7 @@ func _draw():
 	for i in 13: option(9+i,154+i%7*162,233+floori(i/7.)*49,154,Kit.CARDS[i],false,slot!=3 or (kit.form!=0 and i in [2,3,4,5]))
 	option(49,1126,282,154,"停自然回能",stop_regen)
 	label(154,363,"机体调试     /     HP %d     EN %d     墓地 %d"%[hp,energy,kit.grave.size()],18,MINT)
-	var texts=["锁生命","锁能量","重置技能冷却","固定手牌","速度 ×"+str([1.,.5,.25][speed_index]),"EN 归零","EN 500","EN 620","EN 充满","HP 充满","HP 500","单靶重置","三靶编队","清空靶场","移动靶","来弹 "+["关","150","250","400"][incoming],"清零伤害","模拟泽克","模拟汉普","清弹灭火","墓地 +3"]
+	var texts=["锁生命","锁能量","重置技能冷却","固定手牌","速度 ×"+str([1.,.5,.25][speed_index]),"EN 归零","EN 500","EN 620","EN 充满","HP 充满","HP 500","单靶重置","三靶编队","清空靶场","移动靶","来弹 "+["关","250","350","500"][incoming],"清零伤害","模拟泽克","模拟汉普","清弹灭火","墓地 +3"]
 	for i in texts.size():
 		var lit=[immortal,infinite,instant_cd,pinned,speed_index!=0][i] if i<5 else (i==14 and patrol or i==15 and incoming>0)
 		option(i+23,154+i%6*189,382+floori(i/6.)*50,179,texts[i],lit)

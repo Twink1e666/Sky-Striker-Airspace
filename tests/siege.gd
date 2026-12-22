@@ -38,7 +38,7 @@ func grab_tests():
 	reset()
 	g.start_move("grab")
 	step(150)
-	check(not g.capture and g.hp==1100 and g.cd("stun"),"throw does 400 once")
+	check(not g.capture and g.hp==930 and g.cd("stun"),"throw does 570 once")
 	reset()
 	g.start_move("grab")
 	g.stick=g.z_axis.orthogonal()

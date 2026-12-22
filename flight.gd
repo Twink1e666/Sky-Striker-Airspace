@@ -627,7 +627,7 @@ func escape_prompt():
 	var x=clampf(pos.x,206,1234)
 	var y=pos.y+(112 if pos.y<430 else -132)
 	panel(x-188,y-40,376,82,PANEL,GOLD)
-	mid(x,y-10,"处决倒计时   %.1f s   /   400 伤害"%capture,18,RED,350)
+	mid(x,y-10,"处决倒计时   %.1f s   /   %d 伤害"%[capture,enemy_damage(HIGH)],18,RED,350)
 	mid(x,y+18,"连按空格挣脱    %d / %d"%[taps,ESCAPE_TAPS],22,GOLD,350)
 	bar(x-164,y+26,328,6,capture/HOLD_TIME,GOLD)
 
@@ -743,7 +743,7 @@ func front_hud():
 		reset_view()
 		panel(487,336,466,96,PANEL,MINT)
 		mid(720,378,"外环肃清    /    机甲整备",24,MINT,448)
-		mid(720,409,"下一战    两翼夹击   ·   生命补给 +300",17,WHITE,448)
+		mid(720,409,"下一战    两翼夹击   ·   生命补给 +150",17,WHITE,448)
 		if shift_down: draw_set_transform(Vector2(0,505))
 	label(1060,111,("外环拦截" if wave_index<SECTOR else "两翼夹击")+"   /   第 %d 波  ·  共 %d 波"%[1+wave_index%SECTOR,SECTOR],20)
 	label(1060,140,"剩余 %02d    /    "%wave_alive+("后续梯队 × %d   %.1f s"%[reserve,deployment] if reserve else "Ctrl 慢移 · 擦弹补给"),16,ICE)
@@ -915,12 +915,16 @@ func hud():
 	portrait(kit.form,Vector2(71,65),35)
 	label(119,48,Kit.FORMS[kit.form],20,tint)
 	label(215,47,mode_title() if kit.form else "红色刀波",15,WHITE)
-	label(386,47,"应急已用" if revived else "◆  应急就绪",15,DIM if revived else GOLD)
+	var barrier_time=cd("barrier_cd")
+	var barrier_ready=not barrier_time and energy>=BARRIER_COST
+	label(371,47,"护盾 %ds"%ceili(barrier_time) if barrier_time else ("护盾就绪" if barrier_ready else "护盾待充"),13,MINT if barrier_ready else DIM)
+	label(446,47,"脱离已用" if revived else "脱离就绪",13,DIM if revived else GOLD)
 	label(120,72,"HP",14)
 	label(120,94,"EN",14)
 	bar(154,59,290,13,hp/MAX_HP,MINT)
 	bar(154,83,290,9,energy/MAX_EN,Color("46baff"))
 	if kit.form==3 and melee: box(250,81,2,13,GOLD)
+	if not barrier_time: box(154+290*BARRIER_COST/MAX_EN,81,2,13,MINT)
 	mid(483,72,ceili(hp),16)
 	mid(483,94,int(energy),15,ICE)
 	disc(Vector2(63,155),36,PANEL)
@@ -936,7 +940,10 @@ func hud():
 		label(x+61,141,["1","2","3","4"][i],19,accent)
 		if card>=0:
 			paint_art(card,Vector2(x+28,142),44)
-			label(x+54,160,"%d EN"%Kit.COST[card] if fixed else ("除外" if kit.ephemeral[i] else "手牌"),12,DIM if not fixed or energy>=Kit.COST[card] else RED)
+			var cost=Kit.MOUNT_COST if fixed else Kit.HAND_COST
+			if cd("tether") and anchor_slot==i: cost=0
+			var price="%d EN"%cost if fixed or not kit.ephemeral[i] else "除外 %d"%cost
+			mid(x+74,160,price,11,DIM if energy>=cost else RED,48)
 		if cd("tether") and anchor_slot==i: mid(x+49,184,"再按突进",15,GOLD)
 		elif cooldown>0:
 			mid(x+49,184,"%.1f s"%cooldown,17,DIM)
@@ -956,7 +963,10 @@ func hud():
 		if cd("note")>0 and not cd("pulse"):
 			mid(770,129,notice,16,INK,430)
 			mid(769,128,notice,16,WHITE,430)
-		label(1014,53,"闪避 %.1f s"%cd("dash_cd") if cd("dash_cd") else "闪避就绪",17,DIM if cd("dash_cd") else MINT)
+		var price=dash_price()
+		if price:
+			mid(1076,53,"闪避 %.1fs  ·  %d EN"%[ceilf(cd("dash_cd")*10.)/10.,price],15,GOLD if energy>=price else DIM,180)
+		else: mid(1076,53,"闪避就绪",17,MINT,160)
 		var tag=pos+Vector2(0,86 if pos.y<620 else -92)
 		if ignition and kit.form==2: tag.y+=28. if pos.y<620 else -28.
 		panel(tag.x-42,tag.y-12,84,21,Color("0a192cce"))
@@ -1076,7 +1086,7 @@ func builder():
 		label(x+267,y+25,"回收设施" if i>=10 else "手牌",14,ICE)
 		label(x+503,y+25,"× %d"%counts[i],20,GOLD)
 		label(x+78,y+52,Kit.DESC[i],14,WHITE)
-	label(138,697,"手牌免费，机载技能消耗能量。拖入插图可替换卡图，悬停预览。",17,DIM)
+	label(138,697,"手牌消耗 150 EN，机载消耗 450 EN。拖入插图可替换卡图，悬停预览。",17,DIM)
 	label(138,726,art_tip,16,MINT)
 	if preview>=0:
 		var center=Vector2(1015 if preview%2==0 else 420,410)
@@ -1093,13 +1103,13 @@ func guide():
 	label(711,133,"TAB  继续     V  战斗特写"+("开" if show_intros else "关")+"     M  "+("打开声音" if audio.muted else "静音"),18,ICE)
 	var rows=[
 		["W A S D","鼠标瞄准，Ctrl 低速，擦弹补给"],
-		["空格","冷却 1.5 秒，飒天 0.9 秒，穿弹回能"],
+		["空格","提前闪避每剩 1 秒消耗 600 EN"],
 		["E","格挡反击  /  被抓后连按三次空格" if arena==Arena.ZEKE else "格挡后下一击 +40%，精准 +65%"],
 		["Caps Lock / X","切换 A / B 模式，零衣除外"],
 		["左键 / 右键",["剑斩 / 蓄力重斩","自瞄 / 激光蓄力至 1.1 秒" if melee else "追踪导弹 / 爆裂弹","剑斩 / 爆炎十字" if melee else "火焰刀波 / 持续喷火","斩击 / 回旋水刃" if melee else "连射 / 蓄力水炮","重拳 / 蓄力重拳" if melee else "飞拳 / 飞拳散射"][kit.form]],
 		["左左右 / 左右左","瞬发满蓄重斩 / 回旋清弹"],
 		["Q → 1 – 4","先开轮盘再换装，Q → 0 解甲"],
-		["1   2   3   /   4","手牌 +150 EN / 机载 −450 EN"],
+		["1   2   3   /   4","手牌 −150 EN / 机载 −450 EN"],
 	]
 	for i in rows.size():
 		label(198,207+i*49,rows[i][0],18,GOLD)
@@ -1117,8 +1127,9 @@ func guide():
 	label(198,628,"异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
 	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
-	label(198,703,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
-	label(1010,703,"Backspace  返回整备",17,GOLD)
+	label(198,681,"致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣半血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
+	label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
+	label(1010,718,"Backspace  返回整备",17,GOLD)
 
 func catalogue():
 	box(0,0,1440,810,Color("071526df"))

@@ -4,7 +4,8 @@ const Audio = preload("res://sound.gd")
 const HAND_KEYS = [KEY_1,KEY_2,KEY_3,KEY_4]
 const MODES = HAND_KEYS
 const FORM_POS = [Vector2.ZERO,Vector2(720,213),Vector2(965,400),Vector2(720,587),Vector2(475,400)]
-const BOSS_HP = 68000.0
+const BOSS_HP = 71400.0
+const BOSS_DAMAGE=1.05
 const CORE_HALF_HEIGHT = 70.0
 const HULL_HALF_HEIGHT = 177.0
 const PULSE_RADIUS = 340.0
@@ -37,6 +38,10 @@ var graze=0
 var focus=false
 var last_loss=0.
 const MAX_EN=1500.
+const DASH_EN_PER_SECOND=600.
+const BARRIER_COST=1200.
+const BARRIER_COOLDOWN=50.
+const HIT_REGEN=1./6.
 var energy=MAX_EN:
 	set(value): energy=clampf(value,0.,MAX_EN)
 const MARK_COUNT=4
@@ -46,8 +51,8 @@ const MARK_COOLDOWN=2.*MARK_TIME
 const MARK_WIND=.25
 const MARK_FIRE=.5
 const MARK_WATER=.20
-const MARK_ENERGY=60.
-const MARK_HEAL=15.
+const MARK_ENERGY=30.
+const MARK_HEAL=7.5
 const MARK_WEAKEN_TIME=3.
 const LASER_MAX=1.1
 var boss_mark={}
@@ -138,6 +143,9 @@ var volley_axis=Vector2.RIGHT
 enum Arena { LEGACY, SWARM, ZEKE, HAMP }
 var arena=Arena.LEGACY
 const FLARE_RANGE=515.
+const SPRAY_DAMAGE=201.
+const TIDE_RANGE=480.
+const TIDE_DAMAGE=110.
 const FLARE_RADIUS=162.
 const ZEKE_RADIUS=63.
 
@@ -414,7 +422,7 @@ func _input(event):
 			chain=""
 			timers.attack=minf(cd("attack"),0.07)
 			audio.cue("select")
-	elif key==KEY_SPACE and cd("dash_cd")==0:
+	elif key==KEY_SPACE:
 		evade(direction())
 	elif key==KEY_E and guard_time==0 and not cd("stun"):
 		if cd("parry_lock")==0:
@@ -450,8 +458,18 @@ func _input(event):
 	elif mouse==1:
 		queue_attack(false,false)
 
+func dash_price():
+	# Ignore floating point residue when a frame ends exactly on the cooldown.
+	return maxi(0,ceili(cd("dash_cd")*DASH_EN_PER_SECOND-.00001))
+
 func evade(dir):
-	if cd("dash_cd")>0 or cd("stun")>0: return
+	if cd("stun")>0: return
+	var cost=dash_price()
+	if energy<cost:
+		say("提前闪避需要 %d EN"%cost,.55)
+		return
+	energy-=cost
+	timers.evaded=0.
 	cancel_trigger()
 	dash_dir=dir if dir!=Vector2.ZERO else Vector2.RIGHT
 	timers.dash=0.16
@@ -719,7 +737,7 @@ func cast(i):
 	var id=kit.mounts[kit.form] if fixed else kit.hand[i]
 	if id<0 or (fixed and kit.mount_cd[kit.form]>0): return
 	var enhanced=kit.grave.size()>=3 or extra_charge
-	var cost=Kit.COST[id] if fixed else 0
+	var cost=Kit.MOUNT_COST if fixed else Kit.HAND_COST
 	if energy<cost:
 		say("能量不足  /  近战命中或精准格挡回能")
 		return
@@ -727,7 +745,7 @@ func cast(i):
 	if id==6 and unique_list(kit.grave,6).is_empty() and kit.used.max()==0: say("暂无可回收资源"); return
 	if id==7 and shield>0: say("无人机正在护航"); return
 	if id>=10 and cd(["base","work","field"][id-10])>0: say("设施运转中"); return
-	energy+=-cost if fixed else 150
+	energy-=cost
 	if fixed:
 		summary.mounts+=1
 	else:
@@ -741,7 +759,7 @@ func cast(i):
 	skill_axis=aim()
 	pending_attack.clear()
 	if kit.form==4 and hp<MAX_HP:
-		var gain=minf(150,MAX_HP-hp)
+		var gain=minf(75,MAX_HP-hp)
 		hp+=gain
 		fx("heal",pos,Color("59ffba"),gain,.72)
 	hold_time=-1
@@ -921,7 +939,7 @@ func hit_unit(m,amount,f=-1):
 	m.hp-=amount*bonus.x+bonus.z
 
 func regenerate(dt):
-	energy+=50.*dt
+	energy+=25.*dt
 
 func weapon_step(dt):
 	for burn in burns.duplicate():
@@ -956,10 +974,10 @@ func weapon_step(dt):
 		audio.cue("shot")
 		for m in mobs:
 			if m.ally<=0 and m.hp>0 and in_flame(m.p,22):
-				hit_unit(m,134.)
+				hit_unit(m,SPRAY_DAMAGE)
 				fx("embers",m.p,Color("ff9432"),52,.17)
 		if arena!=Arena.SWARM and in_flame(boss,ZEKE_RADIUS if arena==Arena.ZEKE else 98):
-			strike(134.,11,false,boss.y,false,"gun",2)
+			strike(SPRAY_DAMAGE,11,false,boss.y,false,"gun",2)
 			fx("embers",boss,Color("ff9432"),85,.17)
 	if energy<=0: spraying=false
 
@@ -978,7 +996,7 @@ func ignite_enemy(m):
 # One reward per trigger, shared by pellets, split missiles and piercing shots.
 func credit(s):
 	if s.has("reward") and s.reward.amount:
-		energy+=s.reward.amount/3.
+		energy+=s.reward.amount*HIT_REGEN
 		s.reward.amount=0
 
 func wind_laser(axis,power,charged):
@@ -1006,7 +1024,7 @@ func wind_laser(axis,power,charged):
 		landed=true
 		strike(damage,64 if charged else 4,false,contact.y,false,"gun",1)
 		fx("impact",contact,Color(Kit.TINT[1]),96 if charged else 36,.16)
-	if landed: energy+=(50. if charged else 20.)/3.
+	if landed: energy+=(50. if charged else 20.)*HIT_REGEN
 
 func shoot(axis,power,heavy,charged):
 	var f=kit.form
@@ -1137,6 +1155,14 @@ func attack(heavy,charged):
 		shoot(axis,power,heavy,charged)
 	if finish: chain=""
 
+func spin_tides(cut):
+	# Alternate sectors so the second pass fills gaps in the first.
+	if not cut.second: cut.tide_origin=randf_range(0.,TAU)
+	var origin=cut.tide_origin+(PI/3. if cut.second else 0.)
+	for i in 3:
+		var axis=Vector2.from_angle(origin+i*TAU/3.+randf_range(-.19,.19))
+		projectile("tide",pos+axis*155.,axis*720.,TIDE_DAMAGE*cut.power)
+
 func cut_contact():
 	var a=queued_cut
 	queued_cut={}
@@ -1183,7 +1209,7 @@ func cut_contact():
 				timers.forge=0
 	if contact!=null:
 		if not a.get("paid",false):
-			energy+=(250. if a.charged else 120.)/3.
+			energy+=(250. if a.charged else 120.)*HIT_REGEN
 			a.paid=true
 		if a.charged and not a.spin:
 			fx("cleave",contact,Color(Kit.TINT[kit.form]),reach,.29)
@@ -1197,6 +1223,8 @@ func cut_contact():
 			if arena!=Arena.SWARM and boss.distance_to(contact)<156:
 				strike(225,50,false,null,false,"melee")
 				ignite_enemy(null)
+	if kit.form==3 and a.charged and a.heavy and turns==2:
+		spin_tides(a)
 	if turns==2 and not a.get("second",false):
 		a.second=true
 		queued_cut=a
@@ -1349,8 +1377,15 @@ func guard_tick(dt):
 			timers.swing=0
 			lunge=0
 
+func enemy_damage(base,emitter=null):
+	# Boss escorts keep their own damage even when firing alongside the boss.
+	if emitter==null and arena in [Arena.ZEKE,Arena.HAMP]:
+		return roundf(base*BOSS_DAMAGE)+150.
+	return base+100.
+
 func hurt(dmg,blockable=true,push=220,emitter=null):
 	if hp<=0 or cd("hurt")>0: return
+	dmg=enemy_damage(dmg,emitter)
 	if cd("eagle")>0:
 		if cd("reflect")>0 and cd("bounce")==0:
 			strike(dmg*2.0,52,true)
@@ -1358,7 +1393,7 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		return
 	if cd("inv")>0:
 		if cd("dash")>0 and cd("evaded")==0:
-			energy+=50
+			energy+=25
 			timers.evaded=0.4
 			timers.slip=PERFECT_SLIP
 			fx("surge",pos,Color("5cffe4"),153,0.36)
@@ -1382,7 +1417,7 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			timers.inv=0.28
 			hitstop=0.05
 			audio.cue("parry")
-			var restored=minf(MAX_EN-energy,dmg*.5)
+			var restored=minf(MAX_EN-energy,dmg*.25)
 			energy+=restored
 			say("精准弹反  +%d EN"%restored,0.8)
 			block_damage(dmg)
@@ -1402,7 +1437,8 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		shield=0
 		timers.inv=0.6
 		return
-	if not blockable:
+	lose_health(dmg,false)
+	if not blockable and not cd("barrier_flash"):
 		cancel_trigger()
 		pos=(pos+boss.direction_to(pos)*push).clamp(Vector2(43,125),Vector2(1389,709)) if arena!=Arena.LEGACY else Vector2(maxf(43,pos.x-push),pos.y)
 		timers.stun=0.65
@@ -1413,21 +1449,31 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		chain=""
 		hold_time=-1
 		pending_attack.clear()
-	lose_health(dmg,false)
 
 func block_damage(dmg):
 	var damage=roundf(dmg*(1.-guard_factor()))
 	if damage>0: lose_health(damage,true)
 
 func lose_health(dmg,blocked):
+	# Determine lethality after Shizuku's passive, before charging either energy cost.
+	var absorbed=minf(dmg,maxf(0.,energy-500.)) if kit.form==3 and melee else 0.
+	if dmg-absorbed>=hp and hp>0 and energy>=BARRIER_COST and not cd("barrier_cd"):
+		energy-=BARRIER_COST
+		timers.barrier_cd=BARRIER_COOLDOWN
+		timers.barrier_flash=.8
+		timers.inv=maxf(cd("inv"),.8)
+		timers.loss=0.
+		last_loss=0.
+		fx("nova",pos,Color("70ffe3"),98,.32)
+		audio.cue("parry")
+		say("能量护盾抵挡致命伤  −%d EN"%BARRIER_COST,1.35)
+		return
 	if kit.form!=3:
 		energy-=dmg
-	elif melee:
-		var absorbed=minf(dmg,maxf(0.,energy-500.))
-		if absorbed>0:
-			energy-=absorbed
-			dmg-=absorbed
-			fx("nova",pos,Color("58dcff"),93,.25)
+	elif absorbed>0:
+		energy-=absorbed
+		dmg-=absorbed
+		fx("nova",pos,Color("58dcff"),93,.25)
 	last_loss=minf(hp,dmg)
 	hp=maxf(0,hp-dmg)
 	timers.loss=.56
@@ -1452,11 +1498,11 @@ func emergency_eject():
 	timers.swing=0.0
 	timers.relay=0
 	revived=true
-	hp=MAX_HP
+	hp=MAX_HP*.5
 	close_select()
 	clear_hostile()
 	timers.inv=2.5
-	say("紧急脱离  /  零衣回场",2.5)
+	say("紧急脱离  /  零衣半血回场",2.5)
 	audio.cue("switch")
 
 func _process(delta):
@@ -1709,7 +1755,7 @@ func update_mobs(dt):
 		if m.ally>0:
 			m.ally-=dt
 			if m.fire<=0:
-				if m.get("medic",false): hp=minf(MAX_HP,hp+20)
+				if m.get("medic",false): hp=minf(MAX_HP,hp+10)
 				projectile("seek",m.p,(boss-m.p).normalized()*890,72)
 				shots.back().form=1
 				m.fire=0.44
@@ -1719,7 +1765,7 @@ func update_mobs(dt):
 			m.p=m.p.move_toward(target,195*dt)
 			if m.fire<=0:
 				if m.get("medic",false) and mode==3 and not cd("broken"):
-					boss_hp=minf(BOSS_HP,boss_hp+51)
+					boss_hp=minf(BOSS_HP,boss_hp+25.5)
 					old_health=maxf(old_health,boss_hp)
 					fx("repair_ray",m.p,Color("39ffcc"),1,0.42)
 				projectile("orb",m.p,(pos-m.p).normalized()*272,53)
@@ -1751,10 +1797,11 @@ func update_shots(dt):
 			if target!=null: s.v=s.v.lerp(s.p.direction_to(target)*1220,minf(1,dt*14))
 		var start=s.p
 		var travel=s.v*dt
-		if kind=="flare":
-			var left=FLARE_RANGE-s.get("distance",0.)
+		if kind in ["flare","tide"]:
+			var limit=FLARE_RANGE if kind=="flare" else TIDE_RANGE
+			var left=limit-s.get("distance",0.)
 			travel=travel.limit_length(left)
-			s.distance=FLARE_RANGE-left+travel.length()
+			s.distance=limit-left+travel.length()
 		s.p+=travel
 		if not s.hostile and s.trail[-1].distance_squared_to(s.p)>100:
 			s.trail.append(s.p)
@@ -1809,6 +1856,8 @@ func update_shots(dt):
 						timers.redirect=.08
 						projectile("seek",enemy.p,s.v.normalized()*930,105)
 		var r=181 if kind=="wave" else (28 if kind=="gauntlet" else (36 if kind in ["fire","scarlet","heatwave"] else 10))
+		if kind=="tide":
+			r=19
 		if kind=="cluster":
 			var point=null
 			if arena!=Arena.SWARM and Geometry2D.get_closest_point_to_segment(boss,start,s.p).distance_to(boss)<(ZEKE_RADIUS+14 if arena==Arena.ZEKE else 109): point=boss
@@ -1838,7 +1887,7 @@ func update_shots(dt):
 				if m not in s.get("hits",[]):
 					credit(s)
 					hit_unit(m,s.damage,s.form)
-					fx("impact",m.p,Color("ff7161"),54,.21)
+					fx("impact",m.p,Color("78eaff") if kind=="tide" else Color("ff7161"),54,.21)
 					if not s.has("hits"): s.hits=[]
 					s.hits.append(m)
 			if kind not in ["wave","laser","fire"]:
@@ -1849,7 +1898,7 @@ func update_shots(dt):
 		var hit=absf(contact.x-boss.x)<95+r and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+r
 		if arena==Arena.ZEKE: hit=contact.distance_to(boss)<=ZEKE_RADIUS+r
 		if hit:
-			var poise={"scarlet":12,"anchor":90 if s.form==4 else 56,"shark":490,"return":340 if s.form==3 else 250,"wave":155,"bolt":16,"laser":64,"fire":22}.get(kind,3)
+			var poise={"scarlet":12,"tide":9,"anchor":90 if s.form==4 else 56,"shark":490,"return":340 if s.form==3 else 250,"wave":155,"bolt":16,"laser":64,"fire":22}.get(kind,3)
 			if kind=="shark" and s.boost: timers.fragile=6.0
 			var hit_y=null if kind in ["wave","return"] else contact.y
 			if kind=="anchor":
@@ -1858,7 +1907,7 @@ func update_shots(dt):
 				timers.tether=2.4
 				if s.boost: timers.commandeer=4
 			credit(s)
-			var source="gun" if s.has("reward") or kind in ["shot","seek","bolt","laser","scarlet"] else "spell"
+			var source="gun" if s.has("reward") or kind in ["shot","seek","bolt","laser","scarlet","tide"] else "spell"
 			strike(s.damage,poise,kind=="return",hit_y,kind=="fire",source,s.form)
 			if kind in ["laser","return","shark","wave"]:
 				audio.cue("impact")
@@ -1870,4 +1919,6 @@ func update_shots(dt):
 				effects.back().trail=s.trail
 				effects.back().form=s.form
 			s.age=10
-	shots=shots.filter(func(s):return s.age<6 and Rect2(-90,-90,1650,1000).has_point(s.p))
+	shots=shots.filter(func(s):
+		if s.kind=="tide" and s.distance>=TIDE_RANGE-.01: return false
+		return s.age<6 and Rect2(-90,-90,1650,1000).has_point(s.p))

@@ -183,7 +183,7 @@ func run():
 	check(g.cd("pulse")>0,"jam cannot stop overload")
 	g.timers.pulse=0.01
 	g.simulate(0.02)
-	check(g.hp==g.MAX_HP-250 and g.pos.x<750 and g.cd("stun")>0,"pulse stuns and pushes")
+	check(g.hp==g.MAX_HP-350 and g.pos.x<750 and g.cd("stun")>0,"pulse stuns and pushes")
 	g.begin()
 	g.pos=Vector2(980,416)
 	g.melee=true
@@ -209,7 +209,7 @@ func run():
 	var before=g.stagger
 	g.strike(100,100)
 	check(g.boss_hp==prev-120 and g.stagger==before+140,"swap boosts")
-	g.kit.tick(25)
+	g.kit.tick(28)
 	g.cutin_left=0
 	g.change_form(1)
 	check(g.cutin_left==0,"repeat deployment without intro")
@@ -221,7 +221,7 @@ func run():
 	check(k.form==1 and k.stock[1]==1,"global CD")
 	k.tick(3.1)
 	g.change_form(3)
-	check(k.used[1]==1 and k.lock[1]==24,"independent CD")
+	check(k.used[1]==1 and k.lock[1]==27,"independent CD")
 	g.cast(put_card(1))
 	check(k.lock[1]==0 and k.swap_cd==0,"reset swap cooldowns")
 	g.change_form(2)
@@ -248,13 +248,15 @@ func run():
 	g.cast(3)
 	check(k.mount_cd[2]>0 and k.valid(g.counts),"mounted skill is not a card")
 	g.hp=5
+	g.energy=0
 	g.timers.clear()
 	g.hurt(80)
-	check(g.hp==g.MAX_HP and k.form==0 and g.revived,"revive")
+	check(g.hp==750 and k.form==0 and g.revived,"revive")
 	k.tick(4)
 	g.change_form(4)
 	g.timers.clear()
 	g.boss_mark.clear() # Isolate emergency ejection from the previous form’s damage debuff.
+	g.energy=0
 	g.hurt(g.MAX_HP)
 	check(g.hp==0,"second death")
 	for id in g.Kit.CARDS.size():
@@ -308,9 +310,9 @@ func run():
 	g.change_form(1)
 	g.change_form(0,true)
 	check(g.kit.form==1,"never manually unequip to zero")
-	g.energy=0
+	g.energy=150
 	g.cast(put_card(4))
-	check(g.kit.grave.size()==1 and g.energy==150,"hand spells restore EN")
+	check(g.kit.grave.size()==1 and g.energy==0,"hand spells cost 150 EN")
 	g.cast(3)
 	check(g.kit.mount_cd[1]==0,"mounted still costs energy")
 	g.begin()
@@ -384,7 +386,7 @@ func run():
 	g.guarding=true
 	g.guard_time=4
 	g.hurt(90)
-	check(g.guarding and g.hp==g.MAX_HP-81,"late guard retains 10 percent")
+	check(g.guarding and g.hp==g.MAX_HP-171,"late guard retains 10 percent")
 	g.begin()
 	g.change_form(1)
 	g.mode=1

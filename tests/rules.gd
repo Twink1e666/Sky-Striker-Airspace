@@ -48,7 +48,7 @@ func guard():
 		g.timers.clear()
 		g.guard_tick(.50)
 		g.hurt(400)
-		check(g.hp==(1440 if f==3 else 1300),"decayed damage")
+		check(g.hp==(1425 if f==3 else 1250),"decayed damage")
 		g.block=false
 		g.guard_tick(.1)
 		g.block=true
@@ -97,7 +97,7 @@ func beams():
 		step(43)
 		check(g.hp==1500,"no early hit")
 		step(2)
-		check(g.hp==(1500 if dodge else 1250) and g.shots.is_empty(),"instant locked line")
+		check(g.hp==(1500 if dodge else 1150) and g.shots.is_empty(),"instant locked line")
 		g.queue_redraw()
 		await process_frame
 

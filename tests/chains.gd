@@ -161,7 +161,7 @@ func run():
 	g.guarding=true
 	g.guard_time=4.
 	g.hurt(40)
-	check(g.hp==g.MAX_HP-36 and g.cd("riposte"),"weakened guard")
+	check(g.hp==g.MAX_HP-126 and g.cd("riposte"),"weakened guard")
 	g.train(2)
 	key(KEY_X)
 	tap(1)

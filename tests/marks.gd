@@ -31,16 +31,16 @@ func water_source():
 	check(g.incoming_scale({})==1. and g.incoming_scale(null)==1.,"other drones and boss unaffected")
 	g.energy=0.
 	g.hit_unit(a,10)
-	check(g.energy==60.,"water restores energy")
+	check(g.energy==30.,"water restores energy")
 	g.shots=[g.shots[0]]
 	g.shots[0].p=g.pos
 	g.update_shots(.001)
-	check(g.hp==1380,"marked drone pellet deals 120")
+	check(g.hp==1300,"marked drone pellet deals 200")
 	g.timers.clear()
 	a.role="sniper"
 	a.vector=a.p.direction_to(g.pos)
 	g.fire_pattern(a)
-	check(g.hp==1180,"marked sniper deals 200")
+	check(g.hp==1020,"marked sniper deals 280")
 
 func boss_marks():
 	g.start_lab(1)
@@ -53,7 +53,7 @@ func boss_marks():
 	var before=g.boss_hp
 	g.strike(80.,40.)
 	check(before-g.boss_hp==90. and g.stagger==50.,"Raye half wind and half fire")
-	check(g.energy==30. and g.hp==907.5 and is_equal_approx(g.incoming_scale(null),.9),"Raye half water and earth")
+	check(g.energy==15. and g.hp==903.75 and is_equal_approx(g.incoming_scale(null),.9),"Raye half water and earth")
 	g.fit(4)
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.keys()==[0,2,4] and g.stagger==120.,"third mark arms without consuming earlier marks")
@@ -67,7 +67,7 @@ func boss_marks():
 	g.hp=900
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.is_empty() and before-g.boss_hp==3140. and g.stagger==290.,"fourth distinct color doubles all four weights and adds true damage")
-	check(g.energy==60. and g.hp==945. and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
+	check(g.energy==30. and g.hp==922.5 and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.is_empty() and g.stagger==330.,"no repeated burst or cooldown reset")
 	g.t+=3.
@@ -88,7 +88,7 @@ func fourth_color():
 		var before=target.hp
 		g.hit_unit(target,100)
 		check(before-target.hp==(3150. if form else 3175.) and target.marks.is_empty(),"fourth color %d detonates immediately"%form)
-		check(g.energy==(120. if form else 180.) and g.hp==(1030. if form else 1045.),"includes fourth mark rewards")
+		check(g.energy==(60. if form else 90.) and g.hp==(1015. if form else 1022.5),"includes fourth mark rewards")
 		check(is_equal_approx(g.incoming_scale(target),.6 if form else .4),"water burst weakens only this target")
 		check(target.mark_ready[form]==24.,"triggering mark also goes on cooldown")
 
@@ -129,8 +129,8 @@ func swap_timing():
 		k.tick(.02)
 		check(k.blocked(0)=="","global cooldown ends at 1.8s")
 		k.equip(0)
-		var delay=[0.,10.,14.,12.,13.][f]
-		check(k.lock[f]==delay,"doubled delay for form %d"%f)
+		var delay=[0.,13.,17.,15.,16.][f]
+		check(k.lock[f]==delay,"extended delay for form %d"%f)
 		k.tick(delay-.01)
 		check(k.blocked(f)!="" and k.used[f]==1,"unavailable before recharge")
 		k.tick(.02)
@@ -161,9 +161,9 @@ func columns_and_modes():
 	check(g.hp==1500 and g.columns[0].x==x and g.columns[1].locked,"lock never follows player")
 	g.pos.x=x
 	step(5)
-	check(g.hp==1250 and g.columns[0].fired,"column fires after warning")
+	check(g.hp==1087 and g.columns[0].fired,"column fires after warning")
 	step(9)
-	check(g.hp==1250,"one hit per beam")
+	check(g.hp==1087,"one hit per beam")
 	g.jam(false)
 	check(g.columns.is_empty() and not g.cd("vertical"),"jamming interrupts the sequence")
 	g.start_lab(2)

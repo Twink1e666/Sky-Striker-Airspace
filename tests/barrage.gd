@@ -44,7 +44,7 @@ func run():
 				g.guarding=state>0
 				g.timers.parry=.1 if state==2 else 0.
 				g.hurt(damage)
-				var loss=damage if not state else 0
+				var loss=damage+100 if not state else 0
 				expect(g.hp==1500-loss,"guard / form %d, hit %d, state %d"%[f,damage,state])
 		g.guarding=false
 		g.timers.clear()
@@ -63,13 +63,13 @@ func run():
 	g.kit.hand=[8,7,1]
 	g.cast(0)
 	g.cast(1)
-	expect(g.hp==1100,"consecutive spell heals")
+	expect(g.hp==950,"consecutive spell heals")
 	g.cast(3)
 	g.cast(3)
-	expect(g.hp==1250,"one mount heal despite repeated input")
+	expect(g.hp==1025,"one mount heal despite repeated input")
 	g.timers.tether=1
 	g.cast(3)
-	expect(g.hp==1250,"tether is not a second cast")
+	expect(g.hp==1025,"tether is not a second cast")
 	g.hp=1490
 	g.cast(2)
 	expect(g.hp==1500,"health cap")
@@ -91,7 +91,7 @@ func run():
 	key(KEY_Q)
 	key(KEY_0)
 	expect(g.kit.form==0 and g.queued_cut.heavy,"manual release")
-	g.kit.tick(14.)
+	g.kit.tick(17.)
 	expect(g.kit.stock==g.Kit.STOCK and g.kit.valid(g.counts),"passive repair conserves stock")
 	for old in range(1,5):
 		for f in range(1,5):
@@ -148,7 +148,7 @@ func run():
 	g.zeke_step(.01,true)
 	g.timers.inv=0
 	g.zeke_step(.01,false)
-	expect(g.hp==1300,"one beam is one hit")
+	expect(g.hp==1215,"one beam is one hit")
 	print("BARRAGE: ",checks," failures: ",failures)
 	g.free()
 	quit(int(failures>0))

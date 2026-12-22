@@ -85,7 +85,7 @@ func run():
 		check(g.hp==1500 and not g.shots,"front crossing at %d Hz"%hz)
 		pellet(Vector2.LEFT*24,Vector2.RIGHT*hz*60)
 		g.simulate(1./hz)
-		check(g.hp==1350,"rear impact precedes interception at %d Hz"%hz)
+		check(g.hp==1250,"rear impact precedes interception at %d Hz"%hz)
 	clear_lab()
 	g.cursor_at=g.pos+Vector2.UP*100
 	g.cast(0)

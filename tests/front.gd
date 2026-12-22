@@ -48,6 +48,11 @@ func near_zeke():
 	g.next_attack=10
 
 func imminent():
+	# The sniper beam has no projectile. React to the aiming line and charging drones.
+	for m in g.mobs:
+		if m.ally>0 or m.hp<=0 or m.stun>0: continue
+		if m.role=="sniper" and m.warn and m.fire<=.1 and absf((g.pos-m.p).cross(m.vector))<26: return true
+		if m.role=="ram" and m.rush>0 and Geometry2D.get_closest_point_to_segment(g.pos,m.p,m.p+m.vector*100).distance_to(g.pos)<32: return true
 	for s in g.shots:
 		if not s.hostile: continue
 		var near=Geometry2D.get_closest_point_to_segment(g.pos,s.p,s.p+s.v*.09)
@@ -55,9 +60,9 @@ func imminent():
 	return false
 
 func defend(threat):
-	if threat and not g.cd("inv") and not g.cd("hurt") and not g.cd("dash_cd") and g.energy>=8:
+	if threat and not g.cd("inv") and not g.cd("hurt") and g.energy>=g.dash_price():
 		g.evade(g.pos.direction_to(g.boss))
-		threat=false
+		threat=not g.cd("inv")
 	var block=threat and not g.cd("inv") and not g.cd("hurt")
 	if block and not g.block: key(KEY_E)
 	g.block=block
@@ -137,7 +142,7 @@ func run():
 	step(33)
 	check(g.z_slash>0,"slash warning")
 	step(27)
-	check(g.hp==g.MAX_HP-g.HIGH and g.shots.any(func(s):return s.kind=="crescent"),"strike and fan")
+	check(g.hp==g.MAX_HP-570 and g.shots.any(func(s):return s.kind=="crescent"),"strike and fan")
 	g.pos=Vector2(60,150)
 	step(71)
 	check(g.mode==0,"switch to cannons")
