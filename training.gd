@@ -84,7 +84,7 @@ func fit(f):
 	queued_cut.clear()
 	lunge=0
 	ignition=0
-	for k in ["attack","swing","kick","volley","tether","skill"]: timers[k]=0
+	for k in ["attack","swing","kick","volley","tether","winch","skill"]: timers[k]=0
 
 func _input(event):
 	var key=event.keycode if event is InputEventKey and event.pressed and not event.echo else 0
@@ -175,6 +175,7 @@ func run_option(id):
 			41: start_lab(2)
 			42:
 				shots.clear()
+				jam_fields.clear()
 				burns.clear()
 				timers.feed=0
 			43:
@@ -186,6 +187,10 @@ func run_option(id):
 			46: supply=100
 			47: kit.grave.clear()
 			49: stop_regen=not stop_regen
+			50:
+				if arena==Arena.HAMP:
+					start_lab(2)
+					start_columns()
 			48:
 				if arena==Arena.ZEKE:
 					start_lab(1)
@@ -198,6 +203,7 @@ func run_option(id):
 
 func _process(delta):
 	if lab and screen=="fight":
+		if console_open or wait_release or frozen: audio.set_spray(false)
 		if console_open or wait_release:
 			wait_release=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 			queue_redraw()
@@ -340,5 +346,6 @@ func _draw():
 	option(48,1099,532,179,"重演交叉斩" if arena==Arena.ZEKE else ("重演落弹" if arena==Arena.HAMP else "解除策反"))
 	label(155,624,"A    导弹 / 火焰刀波 / 水炮 / 飞拳       B    激光 / 爆炎十字 / 回旋水刃 / 延伸重拳",18,ICE)
 	label(155,658,"P 暂停后按句号逐帧推进      R 重置对局      重演招式将重置首领      训练不影响主线进度",16,DIM)
+	if arena==Arena.HAMP: option(50,717,690,226,"重演纵向连射")
 	option(45,154,690,234,"返回大厅")
 	option(44,964,690,317,"F1    /    开始或继续训练",true)

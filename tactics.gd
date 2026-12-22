@@ -168,7 +168,6 @@ func cast(i):
 		3:
 			if kit.form==3:
 				reservoir=mini(4,reservoir+1)
-				clear_hostile(245)
 			if kit.form==1: timers.slip=maxf(cd("slip"),1.1)
 		4:
 			if kit.form==1: timers.free_dash=3

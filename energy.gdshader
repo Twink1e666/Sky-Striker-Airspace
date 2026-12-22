@@ -37,6 +37,7 @@ void fragment(){
 			float width=pow(max(0.,uv.x),0.65);
 			float h=width*(0.25+1.05*n)-abs(p.y+(n-0.5)*(1.-uv.x));
 			a=smoothstep(-0.085,0.14,h)*(1.-smoothstep(0.88,1.01,uv.x))*smoothstep(0.,0.16,uv.x);
+			a*=1.-smoothstep(.78,1.,abs(p.y));
 			c=mix(c*0.78,vec3(1.,0.68,0.025),smoothstep(0.03,0.33,h));
 			c=mix(c,vec3(1.,1.,0.82),smoothstep(0.29,0.63,h));
 		}else if(kind<2.5){
@@ -44,6 +45,7 @@ void fragment(){
 			float y=abs(p.y+0.26*sin(uv.x*15.-t*15.)*(1.-uv.x));
 			float line=abs(y-0.55*(1.-uv.x));
 			a=(exp(-4.*y)+0.77*exp(-24.*line)+0.27*n)*smoothstep(0.,0.54,uv.x)*(1.-smoothstep(0.85,1.,uv.x));
+			a*=1.-smoothstep(.57,1.,abs(p.y));
 			c=mix(c,vec3(1.),smoothstep(0.56,1.,a));
 		}else if(kind<3.5){
 			// Plasma gun with twin counter-rotating filaments.
@@ -72,6 +74,39 @@ void fragment(){
 			float rim=pow(min(d,1.),3.);
 			a=(1.-smoothstep(.94,1.,d))*(0.28+0.45*rim+0.13*sin(t*9.-d*27.)+0.38*smoothstep(.32,.35,tile));
 			c=mix(c,vec3(0.84,1.,1.),0.78*rim);
+		}else if(kind>18.5){
+			// Two pressure fronts travelling with the vector projectile.
+			float arch=1.-p.y*p.y;
+			float x=p.x-.59+1.34*p.y*p.y;
+			float n=noise(vec2(p.y*10.,x*5.-t*8.));
+			float f=exp(-51.*abs(x))+.83*exp(-75.*abs(x+.31*arch));
+			float flow=(.22+.3*n)*exp(-4.*abs(x+.23))+.29*exp(-48.*abs(x+.12));
+			a=(f+flow)*smoothstep(0.,.35,arch)*smoothstep(-1.,-.77,p.x);
+			c=mix(c,vec3(.95,1.,.8),min(f,1.));
+		}else if(kind>17.5){
+			// Ignition curls around the rim before it breaks into filaments.
+			float phase=atan(p.y,p.x+.00001);
+			float turn=phase*4.+d*9.-t*14.;
+			float n=turbulence(p*6.+vec2(cos(turn),sin(turn))-t*2.);
+			float rim=d-.73+.12*(n-.5)+.055*sin(turn);
+			float edge=exp(-58.*abs(rim));
+			float heat=smoothstep(.14,.68,n+.23*cos(turn))*exp(-9.*abs(rim+.075));
+			a=(edge+1.7*heat+.56*exp(-24.*abs(rim-.095)))*(1.-smoothstep(.91,1.,d));
+			c=mix(vec3(1.,.045,.01),vec3(1.,.69,.035),smoothstep(.09,.6,heat+edge));
+			c=mix(c,vec3(1.,1.,.85),smoothstep(.47,1.,edge+.42*heat));
+		}else if(kind>16.5){
+			// Sonar fronts travel through a lattice. The clipped edge is the intercept radius.
+			vec2 grid=p*vec2(12.,6.9282);
+			vec2 a1=abs(fract(grid)-.5)*vec2(1.,1.73205);
+			vec2 a2=abs(fract(grid+.5)-.5)*vec2(1.,1.73205);
+			vec2 cell=dot(a1,a1)<dot(a2,a2)?a1:a2;
+			float hex=smoothstep(.45,.497,max(cell.x,dot(cell,vec2(.5,.866025))));
+			float scan=fract(2.8*d-t*2.6);
+			float edge=smoothstep(.72,1.,d);
+			float wave=exp(-21.*scan)+exp(-77.*(1.-scan));
+			a=.048+.22*edge+(.08+.12*edge)*hex+.21*wave;
+			a*=1.-smoothstep(.989,1.,d);
+			c=mix(c,vec3(.85,1.,1.),edge*.44+.46*wave);
 		}else if(kind>15.5){
 			// Advect the flame front away from the barrel, widening into a cone.
 			float x=uv.x;

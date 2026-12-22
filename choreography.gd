@@ -1,4 +1,4 @@
-extends "res://airspace.gd"
+extends "res://armaments.gd"
 
 const STANCE=preload("res://art/stance.png")
 const WEAPONS=preload("res://art/arsenal.png")
@@ -9,11 +9,6 @@ const CUT_PIVOTS=[
 	Vector2(173,770),Vector2(470,761),Vector2(770,778),Vector2(1074,807),
 	Vector2(164,1071),Vector2(487,1043),Vector2(742,1069),Vector2(1078,1118)]
 const SABER=preload("res://art/saber.png")
-const EMBER=Color("ff5b14")
-const FLOW=Color("37cbff")
-const JADE=Color("53ff88")
-const WINE=Color("cd2040")
-const ELEMENT=[WINE,JADE,EMBER,FLOW,GOLD]
 
 func spray(center,c,r,phase,count=12,heading=0.0,spread=PI):
 	for i in count:
@@ -104,16 +99,10 @@ func piston(a,b,r):
 		disc(p,r*0.52,Color("e7961b"))
 		disc(p,r*0.29,Color("354058"))
 
-# All pose anchors share a local right-facing frame around the hit point.
-# Reflect the vertical basis on the left hemisphere to keep the pilot upright.
-var pose_basis=Transform2D.IDENTITY
-
-func pose_transform(at=Vector2.ZERO,angle=0.,size=Vector2.ONE):
-	var local=Transform2D(angle,size,0.,at)
-	draw_set_transform_matrix(pose_basis*local)
-
 func fighter(now):
 	var axis=swing_axis if cd("swing") else (volley_axis if cd("kick") else aim())
+	if ignition>0: axis=ignition_axis
+	elif cd("skill")>.19 and skill_id in [3,4,5] and not cd("swing") and not cd("kick"): axis=skill_axis
 	var y=Vector2(-axis.y,axis.x)*(-1 if axis.x<0 else 1)
 	pose_basis=Transform2D(axis,y,pos).translated_local(-pos)
 	pose_transform()
@@ -294,23 +283,58 @@ func slash(f,u):
 	if u>0.36 and u<0.77: spray(Vector2.ZERO,c,67,(u-0.36)*2.3,10,PI,1.3)
 	pose_transform()
 
+# The arc follows the keyframes and stays within the sword's actual length.
+# Resample only the last 55 ms to avoid leaving a large arc at slow frame rates.
+func ignition_tip(frame):
+	var i=clampi(floori(frame),0,4)
+	return (TIP[i]-SABER_PIVOTS[i]).slerp(TIP[i+1]-SABER_PIVOTS[i+1],frame-i)*.41
+
 func cast_pose(center):
 	var u=1-ignition/IGNITION_LENGTH
-	var up=smoothstep(0,0.45,u)
-	var release=smoothstep(0.72,1,u)
-	for j in 6:
-		var angle=PI+(j-2.5)*(0.12+up*0.34)
-		var axis=Vector2.RIGHT.rotated(angle)
-		pose_transform(center+axis*(35+up*40),angle)
-		var power=smoothstep(j*0.07,j*0.07+0.24,u)
-		if power>0:
-			plasma(1,Vector2(0,0),86*power,18,EMBER)
-			plasma(4,Vector2(33,0),39,33,GOLD)
+	var lift=smoothstep(.02,.36,u)
+	var release=smoothstep(.63,.85,u)
+	var settle=smoothstep(.82,1.,u)
+	var spread=smoothstep(.02,.59,u)-.63*smoothstep(.76,1.,u)
+	var heat=smoothstep(.19,.69,u)
+	var body=center+Vector2(-5*lift+17*release-12*settle,4-11*lift+10*release-3*settle)
+	var angle=.16-.39*lift+.37*release-.14*settle
+	var frame=smoothstep(.09,.25,u)+4.*release
+	var idx=roundi(frame)
+	var tip_vector=ignition_tip(frame)
+	var tilt=angle+clampf(ignition_tip(idx).angle_to(tip_vector),-.29,.29)
+	kagari_rack(body,angle*.36,spread,heat,u,.55)
+	if u>.63 and u<.92:
+		var start=maxf(.63,u-.055/IGNITION_LENGTH)
+		var end=minf(.85,u)
+		var fade=smoothstep(.63,.68,u)*(1.-smoothstep(.83,.92,u))
+		if end>start+.002:
+			var prev=body+ignition_tip(1.+4.*smoothstep(.63,.85,start)).rotated(angle)
+			for i in range(1,15):
+				var weight=i/14.
+				var q=lerpf(start,end,weight)
+				var next=body+ignition_tip(1.+4.*smoothstep(.63,.85,q)).rotated(angle)
+				var inner=body.lerp(next,.985-.17*weight)
+				var back=body.lerp(prev,.985-.17*(weight-1./14.))
+				if next.distance_squared_to(prev)>.04:
+					quad([back,inner,next,prev],7,Color(EMBER,weight*fade),weight-1./14.,weight)
+					draw_line(prev,next,Color(GOLD,weight*fade),.6+1.7*weight,true)
+				prev=next
+	for i in 13:
+		var q=fposmod(u*1.9+i*.382,1.)
+		var dir=Vector2.RIGHT.rotated(i*2.4+.61*u)
+		var radius=lerpf(84.,21.,q) if u<.72 else 36+q*59
+		draw_line(body+dir*radius,body+dir*(radius+7),Color(GOLD,sin(q*PI)*heat),1.5,true)
+	saber_pose(idx,body,tilt,Color.WHITE,.41)
+	var tip=body+ignition_tip(idx).rotated(tilt)
+	plasma(4,tip,37+63*heat,42,Color(GOLD,heat))
+	if u>.64:
+		var burst=sin(PI*(u-.64)/.36)
+		var hilt=body+(HILT[idx]-SABER_PIVOTS[idx]).rotated(tilt)*.41
+		pose_transform(hilt.lerp(tip,.58),hilt.angle_to_point(tip))
+		plasma(12,Vector2.ZERO,121,35,Color(GOLD,burst))
+		pose_transform()
+		spray(hilt,GOLD,52,(u-.64)/.36,11,0,1.54)
 	pose_transform()
-	saber_pose(0 if u<0.21 else (2 if u>0.88 else 1),center+Vector2(0,6-11*up),-0.19+up*0.19+release*0.17,Color.WHITE,0.42)
-	if u>0.5:
-		plasma(5,center,236*up,245*up,Color(EMBER,0.45*sin((u-0.5)*PI*2)))
-		spray(center,GOLD,137,(u-0.5)*2,26)
 
 func dash_wake(f):
 	var v=cd("wake")/0.31
@@ -349,15 +373,10 @@ func draw_pilot(now):
 	if f==1 and cd("volley"): bank-=kick*(.12 if melee else .24)
 	if spraying: bank+=.06*sin(now*46.)-.15
 	if f==4 and swinging: drift.x+=21.*sin(PI*u)
-	if not (swinging or dash or guard or kick or charge):
+	if not (swinging or dash or guard or kick or charge or cd("skill")):
 		breath=sin(floor(now*18.)/18.*[2.8,3.7,3.1,2.4,2.1][f])
 		drift.y+=breath*[3.,5.,3.,4.,2.][f]
 		bank+=.035*breath
-		for side in [-1,1]:
-			var port=pos+drift+Vector2(-34,side*(15+f*3+breath*2))
-			pose_transform(port,side*(.18+.05*breath))
-			plasma(1 if f==2 else 2,Vector2(-32,0),77+breath*15,13+3*f,c)
-		pose_transform()
 	if cd("inv")>0 or cd("eagle")>0 or shield: halo(pos,81,ICE if not shield else GOLD)
 	if shield: drone(pos+Vector2(cos(now*3)*74,sin(now*3)*62))
 	if cd("wake")>0:
@@ -367,10 +386,46 @@ func draw_pilot(now):
 		cast_pose(pos)
 		return
 	if ignition>0:
-		plasma(5,pos,207,216,EMBER)
-		pose_transform(pos+Vector2(48,-27),-1.5)
-		plasma(1,Vector2.ZERO,147,55,EMBER)
-		pose_transform()
+		var phase_u=1.-ignition/IGNITION_LENGTH
+		kagari_rack(pos+drift,bank,sin(PI*phase_u),smoothstep(.13,.69,phase_u),phase_u,.52)
+	var skill_time=1.-cd("skill")/.43
+	var deploy=sin(PI*skill_time) if cd("skill") else 0.
+	if deploy and skill_id in [3,4,5] and not (guard or swinging or dash):
+		bank+=deploy*[-.13,-.2,.17][skill_id-3]
+		drift.x+=deploy*[-7.,-15.,12.][skill_id-3]
+	var pack=pos+drift
+	match f:
+		0:
+			if cd("eagle") or dash or cd("wake"):
+				eagle_fins(pack,bank,smoothstep(0.,.22,maxf(cd("wake"),cd("eagle"))))
+			elif not swinging and not guard:
+				pose_transform(pack+Vector2(-19,13),bank-.22)
+				plasma(2,Vector2(-31,0),62+breath*11,13,Color(ICE,.65))
+				pose_transform()
+		1:
+			var thrust=1. if dash else maxf(kick,deploy if skill_id==4 and cd("skill") else .1)
+			booster_pair(pack,bank,thrust,charge)
+		2:
+			var flare=clampf(cd("blaze")*2.,0.,1.)
+			var spread=maxf(.16+.06*breath,maxf(charge,pose)*.56+.38*flare)
+			if dash or spraying: spread=.16
+			if flare or swinging or charge or spraying:
+				kagari_rack(pack,bank,spread,.18+flare*.55+.24*pose,now,.56)
+		3:
+			var unfold=impact
+			if skill_id==3 and cd("skill"):
+				unfold=maxf(unfold,smoothstep(0.,.34,skill_time)*smoothstep(0.,.46,1.-skill_time))
+			if guard: unfold=maxf(unfold,smoothstep(0.,.10,guard_time))
+			shield_arms(pack,bank,clampf(unfold,0.,1.),impact)
+			if reservoir and not dash:
+				for i in reservoir:
+					var a=now*1.8+i*PI*.5
+					var point=pack+Vector2(78*cos(a),56*sin(a))
+					plasma(4,point,36,28,FLOW)
+					disc(point,2.3,WHITE)
+		4:
+			if not swinging and not guard and not dash:
+				kaina_brace(pack,bank,kick,deploy if skill_id==5 else 0.)
 	if cd("blaze")>0:
 		for i in 21:
 			var v=fposmod(i*0.38+now*(1+i%3),1)
@@ -390,7 +445,7 @@ func draw_pilot(now):
 	elif swinging and not guard and u<0.88:
 		follow_through(f,u,pos+drift,bank,tint)
 	else:
-		var active=cd("skill")>0.12 or (f==1 and cd("volley")>0) or spraying
+		var active=(cd("skill")>0.12 and skill_id!=2) or (f==1 and cd("volley")>0) or spraying
 		var cell=5 if f==0 and charge>0 else f
 		if cell==5: active=false
 		var src=ATTACK_CELLS[cell] if active else FLIGHT_CELLS[cell]
@@ -400,6 +455,7 @@ func draw_pilot(now):
 		var row=-1
 		if guard: row=0
 		elif dash: row=1
+		elif f==3 and skill_id==3 and cd("skill") and skill_time<.84: row=0
 		elif charge>0 and close_combat(): row=0
 		elif cd("volley")>0 and f in [0,4]: row=2
 		if row>=0:
@@ -493,6 +549,7 @@ func draw_pilot(now):
 		if charge==1: ln(muzzle.x-41,muzzle.y,muzzle.x+42,muzzle.y,Color(WHITE,0.7),1.5)
 
 func ornaments():
+	for field in jam_fields: jam_screen(field)
 	if cd("slip"):
 		draw_set_transform(pos,dash_dir.angle())
 		plasma(13,Vector2(-61,0),204,120,Color(MINT,minf(.83,cd("slip")*3)))
@@ -514,11 +571,12 @@ func ornaments():
 	if cd("field"): plasma(6,pos,385,211,Color(FLOW,0.52))
 	if cd("work"): drone(pos+Vector2(-73,-54+8*sin(t*7)))
 	if cd("base"): plasma(5,pos,170,166,Color(GOLD,0.46))
-	if cd("eagle"): plasma(6,pos,137,154,Color(JADE,0.76))
+	if cd("eagle"): plasma(6,pos,137,154,Color(JADE,0.53))
 	if cd("shell"): plasma(6,pos,150,157,FLOW)
 	if cd("tether"):
-		draw_line(pos,boss,INK,4,true)
-		draw_dashed_line(pos,boss,GOLD,2.5,11,true)
+		winch_line(pos,boss,9.,true,GOLD)
+		clamp_ring(boss,87 if arena==Arena.ZEKE else 103,2.4-cd("tether"),minf(1.,cd("tether")*5),GOLD)
+	elif cd("winch"): reel_in()
 	if cd("commandeer"):
 		draw_set_transform(pos+Vector2(-44,-51),PI)
 		part(6,Vector2.ZERO,69)
@@ -534,17 +592,43 @@ const BULLET_TINT=[Color("ff214b"),Color("ff59ba"),Color("55f2ff"),Color("ffc42a
 const DRONE_TINT={"fan":Color("ff9191"),"bloom":Color("ff8ce5"),"spiral":Color("6deaff"),
 	"medic":Color("68ffac"),"sniper":Color("ffbd53"),"ram":Color("ff6242"),"pod":Color("ff5387")}
 
+# Five silhouettes stay distinct even when two similar hues share the row.
+func insignia(p,f,c,s=1.):
+	var x=p.x
+	var y=p.y
+	match f:
+		0:
+			for side in [-1,1]:
+				ln(x-3*s,y+side*4*s,x+3*s,y-side*4*s,c,1.8*s)
+		1:
+			for dx in [-3,1]:
+				ln(x+dx*s,y-3*s,x+(dx+3)*s,y,c,1.5*s)
+				ln(x+dx*s,y+3*s,x+(dx+3)*s,y,c,1.5*s)
+		2:
+			poly([x-4*s,y+3*s,x-2*s,y-2*s,x,y,x+2*s,y-5*s,x+4*s,y+3*s],c)
+		3:
+			poly([x-4*s,y,x,y-5*s,x+4*s,y],c)
+			disc(p+Vector2(0,s),3.6*s,c)
+			disc(p+Vector2(-s,2*s),s,WHITE)
+		4:
+			box(x-4*s,y-1.3*s,8*s,2.6*s,c)
+			box(x-1.3*s,y-4*s,2.6*s,8*s,c)
+
+func mark_color(f):
+	return Color(Kit.TINT[f]) if f else Color("ff5574")
+
 func draw_stamp(target,at):
-	var remaining=target.get("expires",0.)-t
-	if remaining<=0: return
-	var f=target.stamp
-	var c=Color(Kit.TINT[f]) if f else WINE
-	disc(at,14,INK)
-	ring(at,12,c,2.5,-PI/2,-PI/2+TAU*remaining/MARK_TIME)
-	draw_set_transform(at,PI*.25)
-	box(-5,-5,10,10,c)
-	reset_view()
-	if f!=kit.form: ring(at,16+sin(t*9.),WHITE,1.5)
+	if not target.has("marks"): return
+	var marks=active_marks(target)
+	var p=Vector2(clampf(at.x-20.*(marks.size()-1),12.,1388.),at.y)
+	for f in marks:
+		var c=mark_color(f)
+		disc(p,9.4,INK)
+		ring(p,8.,Color(c,.22),1.2)
+		ring(p,8.,c,1.65,-PI/2,-PI/2+TAU*(marks[f]-t)/MARK_TIME)
+		insignia(p,f,c)
+		if marks.size()>=3: ring(p,9.6,Color(WHITE,.53+.36*sin(t*10)),1.)
+		p.x+=20.
 
 func ordnance():
 	for m in mobs:
@@ -604,7 +688,14 @@ func ordnance():
 			box(m.p.x-25,m.p.y-38,50*maxf(0,m.hp/m.max_hp),3,c)
 			if role in ["spiral","bloom"] and not m.ally:
 				for j in 3: ring(m.p,31,c,2,m.angle+j*TAU/3,m.angle+j*TAU/3+.73)
-			if m.fire<.56 and not m.ally:
+			if m.stun and not m.ally:
+				var sweep=t*3.5
+				for j in 3:
+					var start=sweep+j*TAU/3
+					ring(m.p,34,Color(ICE,.85),2.4,start,start+1.45)
+					var spark=m.p+Vector2.RIGHT.rotated(start)*34
+					plasma(4,spark,39,19,FLOW)
+			elif m.fire<.56 and not m.ally:
 				ring(m.p,28+20*m.fire,GOLD,2)
 			continue
 		draw_set_transform(m.p,sin(t*6+m.slot)*0.28)
@@ -618,11 +709,12 @@ func ordnance():
 		var r=e.r*(1-k*k)
 		match e.kind:
 			"resonance":
-				var old=Color(Kit.TINT[e.from_form],k) if e.from_form else Color(WINE,k)
-				plasma(11,e.p,2*r,2*r,old)
-				ring(e.p,r,c,4*k)
-				spray(e.p,old,122,1.-k,18)
-				plasma(4,e.p,280*k,120*k,c)
+				for i in e.forms.size():
+					var hue=Color(mark_color(e.forms[i]),k)
+					var angle=TAU*i/3.+k*.8
+					ring(e.p,maxf(2.,r),hue,3*k,angle,angle+1.84)
+					insignia(e.p+Vector2.from_angle(angle+.92)*r,e.forms[i],hue,1.5)
+				plasma(4,e.p,156*k,66*k,c)
 			"detonation":
 				plasma(5,e.p,2.6*r,2.6*r,c)
 				plasma(4,e.p,531*k,355*k,Color(GOLD,k))
@@ -644,7 +736,23 @@ func ordnance():
 			"burst","nova","relay":
 				plasma(5,e.p,r*2.46,r*2.46,c)
 				spray(e.p,e.color,e.r,1-k,16)
-			"jam": plasma(5,e.p+Vector2(r*0.48,0),r*1.22,r*1.78,c)
+			"ignition":
+				draw_set_transform(e.p,e.axis.angle())
+				plasma(18,Vector2(-16,0),1.86*r,1.38*r,Color(c,.44*k))
+				spray(Vector2.ZERO,GOLD,e.r,1.-k,12,PI,1.38)
+				reset_view()
+			"diffuser": diffuser(e.p,e.axis,1.-k)
+			"latch": clamp_ring(e.p,e.r,1.-k,k,e.color)
+			"scramble":
+				for j in 6:
+					var y=(j-2.5)*r*.31
+					var x=r*.32*sin(j*74.+t*41.)
+					draw_line(e.p+Vector2(x-r*.72,y),e.p+Vector2(x+r*.72,y),c,1+j%3)
+				plasma(4,e.p,e.r*3.,e.r*2.,c)
+				ring(e.p,e.r*(.6+k*.52),c,2)
+			"cancel":
+				spray(e.p,FLOW,21,1.-k,4)
+				plasma(4,e.p,48,39,c)
 			"impact":
 				spray(e.p,e.color,e.r,1-k,15)
 				plasma(4,e.p,e.r*k*2.9,e.r*k*2,c)
@@ -715,6 +823,10 @@ func ordnance():
 			else:
 				match s.kind:
 					"fire","wave":
+						if s.get("vector_cast",false):
+							vector_front(s)
+							reset_view()
+							continue
 						var r=57 if s.kind=="fire" else 177
 						var c=EMBER if r==57 else JADE
 						for j in 16:
@@ -724,10 +836,11 @@ func ordnance():
 							var p=Vector2.RIGHT.rotated(a)
 							var q=Vector2.RIGHT.rotated(b)
 							quad([center+p*r*0.29,center+p*r*1.13,center+q*r*1.13,center+q*r*0.29],1 if r==57 else 2,c)
-					"return","anchor","shark":
-						var anchor=s.kind=="anchor"
-						if anchor: draw_line(Vector2.ZERO,(pos-s.p).rotated(-s.v.angle()),Color("ffc562aa"),2,true)
+					"anchor":
+						reset_view()
+						grapnel(s)
+					"return","shark":
 						jet(Vector2(-9,0),GOLD,82,16,t)
-						part(10 if anchor else 11,Vector2.ZERO,62 if anchor else 78)
+						part(11,Vector2.ZERO,78)
 			reset_view()
 

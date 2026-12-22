@@ -4,12 +4,28 @@ const INTROS=[null,DEPLOY,preload("res://score/actions/kagari.wav"),preload("res
 var intro=AudioStreamPlayer.new()
 # Short actions in the airspace use pitched variants of the recorded cues.
 const VARIANTS={
+	"vector":["rush",.91,-11], "latch":["equip",1.17,-12],
 	"parry":["equip",1.32,-8], "lock":["equip",.88,-13],
-	"clang":["impact",1.58,-15], "hit":["impact",.85,-12],
-	"cut":["rush",1.46,-13], "cleave":["rush",1.18,-11],
+	"hit":["impact",.85,-12],
+	"cleave":["rush",1.18,-11],
 	"switch":["select",1.0,-12], "draw":["scan",1.25,-11]
 }
+const LEVELS={"shot":-18,"laser":-14,"splash":-8,"punch":-14,"gust":-15,
+	"cut":-12,"clang":-15,"resonance":-15,"alert":-12,"kindle":-13,"boom":-11}
+var spray_player=AudioStreamPlayer.new()
 var bank := {
+	"shot":preload("res://score/effects/shot.ogg"),
+	"laser":preload("res://score/effects/laser.ogg"),
+	"boom":preload("res://score/effects/boom.ogg"),
+	"shift":preload("res://score/effects/shift.ogg"),
+	"splash":preload("res://score/effects/splash.ogg"),
+	"kindle":preload("res://score/effects/kindle.ogg"),
+	"resonance":preload("res://score/effects/resonance.ogg"),
+	"punch":preload("res://score/effects/punch.ogg"),
+	"clang":preload("res://score/effects/clang.ogg"),
+	"alert":preload("res://score/effects/alert.ogg"),
+	"gust":preload("res://score/effects/gust.ogg"),
+	"cut":preload("res://score/effects/cut.ogg"),
 	"select":preload("res://score/actions/select.wav"),
 	"equip":preload("res://score/actions/equip.wav"),
 	"spell":preload("res://score/actions/spell.wav"),
@@ -25,6 +41,7 @@ var muted := false:
 		muted=value
 		if value:
 			stop_intro()
+			spray_player.stop()
 			for player in voices: player.stop()
 
 func play_intro(form):
@@ -43,33 +60,15 @@ func _ready():
 		var p = AudioStreamPlayer.new()
 		add_child(p)
 		voices.append(p)
-	var noise=RandomNumberGenerator.new()
-	noise.seed=286
-	for spec in [["shot",1120,350,0.075,0.04],["alert",480,500,0.16,0.04],
-		["boom",130,24,0.64,0.75],["shift",77,520,0.69,0.45],
-		["gust",1320,680,0.13,0.8],["splash",280,815,0.2,0.64],["punch",130,35,0.22,0.39],
-		["kindle",48,123,0.79,0.76]]:
-		var clip = AudioStreamWAV.new()
-		clip.mix_rate = 22050
-		clip.format = AudioStreamWAV.FORMAT_16_BITS
-		var count = int(spec[3]*clip.mix_rate)
-		var samples = PackedByteArray()
-		samples.resize(count*2)
-		var phase = 0.0
-		var rumble=0.0
-		for j in count:
-			var a = float(j)/count
-			phase += TAU * lerpf(spec[1],spec[2],a)/clip.mix_rate
-			var hiss=noise.randf_range(-1,1)
-			rumble=lerpf(rumble,hiss,0.065)
-			var v = lerpf(sin(phase),hiss,spec[4])
-			var envelope=(1-a)*(1-a)*minf(1,a*50)
-			if spec[0] in ["kindle","boom","punch"]:
-				v=lerpf(v,rumble*3.6,0.63)+0.25*sin(phase*0.51)
-				if spec[0]=="kindle": envelope=sqrt(a)*smoothstep(0,0.13,1-a)
-			samples.encode_s16(2*j,int(v*envelope*12000))
-		clip.data = samples
-		bank[spec[0]] = clip
+	add_child(spray_player)
+	spray_player.stream=preload("res://score/effects/spray.ogg")
+	spray_player.volume_db=-15
+
+func set_spray(active):
+	if muted or not active:
+		if spray_player.playing: spray_player.stop()
+	elif not spray_player.playing:
+		spray_player.play()
 
 func cue(id):
 	if muted or voices.is_empty(): return
@@ -78,10 +77,10 @@ func cue(id):
 	var variant=VARIANTS.get(id)
 	p.stream = bank[variant[0] if variant else id]
 	p.pitch_scale=variant[1] if variant else 1.0
-	p.volume_db = -15 if id in ["shot","splash","punch","gust"] else -8
+	p.volume_db=LEVELS.get(id,-8)
 	if id in ["select","spell","equip","chain"]: p.volume_db=-12
 	if variant: p.volume_db=variant[2]
-	p.play()
+	p.play(.07 if id=="cut" else 0.)
 
 const SCORE=[preload("res://score/phase1.ogg"),preload("res://score/phase2.ogg"),preload("res://score/phase3.ogg")]
 var channels=[]

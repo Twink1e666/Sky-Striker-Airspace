@@ -254,6 +254,7 @@ func run():
 	k.tick(4)
 	g.change_form(4)
 	g.timers.clear()
+	g.boss_mark.clear() # Isolate emergency ejection from the previous form’s damage debuff.
 	g.hurt(g.MAX_HP)
 	check(g.hp==0,"second death")
 	for id in g.Kit.CARDS.size():

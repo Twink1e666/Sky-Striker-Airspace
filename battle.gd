@@ -39,10 +39,17 @@ var last_loss=0.
 const MAX_EN=1500.
 var energy=MAX_EN:
 	set(value): energy=clampf(value,0.,MAX_EN)
-const MARK_TIME=6.
-const MARK_BONUS=1200.
+const MARK_TIME=12.
+const MARK_COOLDOWN=2.*MARK_TIME
+const MARK_WIND=.25
+const MARK_FIRE=.5
+const MARK_WATER=.20
+const MARK_ENERGY=60.
+const MARK_HEAL=15.
+const MARK_WEAKEN_TIME=3.
 const LASER_MAX=1.1
 var boss_mark={}
+var resisted_form=-1
 var burns=[]
 var spraying=false
 var spray_tick=0.
@@ -92,6 +99,12 @@ var motion_length=0.0
 var spinning=false
 var swing_reach=165.0
 const IGNITION_LENGTH=0.82
+const JAM_NEAR=245.
+const JAM_RESIST=12.
+var jam_fields=[]
+var skill_id=-1
+var skill_axis=Vector2.RIGHT
+var ignition_axis=Vector2.RIGHT
 const MODES_CN=["歼灭","要塞","轰炸","支援"]
 const MODE_COLOR=["ff5669","67bcff","ffbd54","50f6ae"]
 const MATCHUP=[[0.85,1.4,0.65,1.0,0.85],[0.85,0.60,1.5,0.85,1.0],[0.85,0.85,0.8,1.4,1.0],[0.85,1.0,0.85,0.75,1.4]]
@@ -116,6 +129,7 @@ var anchor_slot=-1
 var queued_cut={}
 var lunge=0.0
 var lunge_dir=Vector2.RIGHT
+const LUNGE_SPEED=2250.
 var cursor_at=null
 var swing_axis=Vector2.RIGHT
 var volley_axis=Vector2.RIGHT
@@ -156,6 +170,7 @@ var streak=0.0
 
 func ignite():
 	ignition=IGNITION_LENGTH
+	ignition_axis=aim()
 	audio.cue("lock")
 	timers.swing=0
 	queued_cut.clear()
@@ -167,8 +182,10 @@ func advance_ignition(dt):
 	if before>0.55 and ignition<=0.55: audio.cue("kindle")
 	if before>0.21 and ignition<=0.21:
 		audio.cue("cleave")
-		fx("nova",pos,Color("ff620d"),140,0.4)
-		shake=4.5
+		if not preview:
+			fx("ignition",pos,Color("ff620d"),74,.23)
+			effects.back().axis=ignition_axis
+			shake=1.8
 
 func _ready():
 	add_child(audio)
@@ -250,6 +267,8 @@ func begin(use_preview=false):
 	mobs.clear()
 	shots.clear()
 	effects.clear()
+	jam_fields.clear()
+	skill_id=-1
 	timers.clear()
 	screen = "fight"
 	audio.cue("equip")
@@ -691,6 +710,7 @@ func cast(i):
 		lunge=maxf(0,pos.distance_to(boss)-136)
 		timers.tether=0
 		timers.inv=maxf(cd("inv"),0.27)
+		timers.winch=lunge/LUNGE_SPEED+.09
 		audio.cue("gust")
 		return
 	var fixed=i==3
@@ -715,6 +735,8 @@ func cast(i):
 	kit.consume(i)
 	extra_charge=false
 	timers.skill=0.43
+	skill_id=id
+	skill_axis=aim()
 	pending_attack.clear()
 	if kit.form==4 and hp<MAX_HP:
 		var gain=minf(150,MAX_HP-hp)
@@ -724,8 +746,12 @@ func cast(i):
 	if id==2:
 		cancel_trigger()
 		ignite()
+	elif id==3: audio.cue("scan")
+	elif id==4: audio.cue("vector")
+	elif id==5: audio.cue("latch")
 	else: audio.cue("scan" if id==0 else "spell")
-	fx("sigil",pos,Color(["46eaff","d4ff92","ff6926","27bcff","8dff55","ffcf47","ffae45","c9ff70","67ffec","ffc033","ffba32","5affcf","638cff"][id]),114,0.55)
+	if id not in [2,3,4,5]:
+		fx("sigil",pos,Color(["46eaff","d4ff92","ff6926","27bcff","8dff55","ffcf47","ffae45","c9ff70","67ffec","ffc033","ffba32","5affcf","638cff"][id]),114,0.55)
 	say(("强化  /  " if enhanced else "启动  /  ")+Kit.CARDS[id])
 	match id:
 		0:
@@ -740,27 +766,18 @@ func cast(i):
 			timers.blaze=5.0
 			timers.flame=timers.blaze if enhanced else 0.0
 			pierce=true
-		3:
-			if cd("windup")>0 and cd("immune")==0:
-				disrupt()
-				timers.immune=12
-				if enhanced:
-					timers.silenced=4
-					apply_stagger(180)
-			elif cd("immune")>0: say("干扰抗性  /  仅清红弹")
-			var radius=380 if enhanced else 285
-			shots=shots.filter(func(s):return s.kind!="orb" or (s.p-pos).dot(aim()) < -10 or s.p.distance_to(pos)>radius)
-			for m in mobs:
-				if m.ally<=0 and m.p.distance_to(pos)<radius: m.stun=maxf(m.stun,2.0)
-			fx("jam",pos,Color("77edff"),radius,0.42)
+		3: jam(enhanced)
 		4:
-			projectile("wave",pos,aim()*1120,1750,enhanced)
-			if enhanced and cd("windup")>0: disrupt()
+			projectile("wave",pos,skill_axis*1120,1750,enhanced)
+			shots.back().vector_cast=true
+			fx("diffuser",pos,Color("98ff67"),115,.42)
+			effects.back().axis=skill_axis
+			if enhanced and laser_charging(): disrupt()
 		5:
 			anchor_slot=i
 			anchors=3
 			charm=enhanced
-			projectile("anchor",pos,aim()*1200,420,charm)
+			projectile("anchor",pos,skill_axis*1200,420,charm)
 		6: salvage(enhanced)
 		7: shield=2 if enhanced else 1
 		8:
@@ -777,6 +794,59 @@ func cast(i):
 		12: timers.field=15
 	spell_chain()
 
+func jam(enhanced):
+	var duration=1.25 if enhanced else .8
+	var radius=440. if enhanced else 330.
+	var water=kit.form==3 and arena!=Arena.LEGACY
+	var field={"p":pos,"axis":skill_axis,"r":radius,"water":water,
+		"life":duration,"maxlife":duration,"boost":enhanced}
+	jam_fields.append(field)
+	if laser_charging() and not cd("immune"):
+		disrupt()
+		timers.immune=JAM_RESIST
+		fx("scramble",boss,Color("78edff"),104,.5)
+		audio.cue("parry")
+		if enhanced:
+			timers.silenced=4
+			apply_stagger(180)
+	elif cd("immune"): say("主炮抗性中  /  拦截与眩晕仍生效")
+	# Shizuku's opening pulse dispels even heavy shots. Only pellets
+	# are intercepted by the lingering screen, including newly spawned ones.
+	if water: clear_hostile(JAM_NEAR)
+	for shot in shots:
+		if shot.kind=="orb" and screen_entry(field,shot.p,shot.p)==0.:
+			shot.age=10
+			fx("cancel",shot.p,Color("79ebff"),17,.16)
+	shots=shots.filter(func(s):return s.age<6)
+	for m in mobs:
+		if m.ally>0 or m.get("hp",1)<=0 or m.p.distance_to(pos)>radius: continue
+		m.stun=maxf(m.stun,3. if enhanced else 2.)
+		fx("scramble",m.p,Color("78edff"),50,.38)
+
+# Return the first contact as a fraction of this tick, including a round
+# spawned inside the field. Rear hits must still land before crossing it.
+func disk_entry(center,radius,a,b):
+	if a.distance_squared_to(center)<=radius*radius: return 0.
+	if a==b: return INF
+	var entry=Geometry2D.segment_intersects_circle(a,b,center,radius)
+	return entry if entry>=0. else INF
+
+func screen_entry(field,a,b):
+	var center=field.p
+	var near_hit=disk_entry(center,JAM_NEAR,a,b) if field.water else INF
+	var d0=(a-center).dot(field.axis)
+	var d1=(b-center).dot(field.axis)
+	if d0<0 and d1<0: return near_hit
+	var start=d0/(d0-d1) if d0<0 else 0.
+	var end=d0/(d0-d1) if d1<0 else 1.
+	var entry=disk_entry(center,field.r,a.lerp(b,start),a.lerp(b,end))
+	if is_inf(entry): return near_hit
+	return minf(near_hit,lerpf(start,end,entry))
+
+func latch(at):
+	fx("latch",at,Color("ffbe46"),64,.34)
+	audio.cue("clang")
+
 func projectile(kind,p,v,damage,boost=false):
 	shots.append({"kind":kind,"p":p,"v":v,"damage":damage,"boost":boost,"age":0.0,"hostile":kind in ["orb","heavy","rocket","lance","crescent"],"form":kit.form,"trail":PackedVector2Array([p])})
 
@@ -790,24 +860,61 @@ func ray_flash(origin,end,color):
 	fx("ray",origin,color,1,.19)
 	effects.back().end=end
 
-# Stamps belong to individual targets. A delayed projectile keeps its launch color.
-func mark_bonus(target,at,f):
-	var old=target.get("stamp",-1)
-	var active=t<target.get("expires",0.)
-	if active and old!=f and f!=kit.form: return 0.
-	target.stamp=f
-	target.expires=t+MARK_TIME
-	if not active or old==f or t<target.get("burst_lock",0.): return 0.
-	target.burst_lock=t+.8
-	fx("resonance",at,Color(Kit.TINT[f]),112,.42)
-	effects.back().from_form=old
-	audio.cue("chain")
-	shake=maxf(shake,5.)
-	return MARK_BONUS
+# Expiry and reapplication are independent. Consuming a mark never resets its cooldown.
+func active_marks(target):
+	var marks=target.get("marks",{})
+	for f in marks.keys():
+		if marks[f]<=t: marks.erase(f)
+	return marks
+
+func mark_weight(marks,f,attacker,burst):
+	var weight=1. if marks.has(f) and (burst or attacker!=f) else 0.
+	if marks.has(0) and (burst or attacker!=0): weight+=.5
+	return weight*2. if burst else weight
+
+# X multiplies damage, Y multiplies stagger. A shot still in flight may pop a full set,
+# but cannot add a mark for a frame that has already been unequipped.
+func mark_hit(target,at,f):
+	if not target.has("marks"):
+		target.marks={}
+		target.mark_ready={}
+	var marks=active_marks(target)
+	var burst=marks.size()>=3
+	if not burst and f!=kit.form: return Vector2.ONE
+	var wind=mark_weight(marks,1,f,burst)
+	var fire=mark_weight(marks,2,f,burst)
+	var water=mark_weight(marks,3,f,burst)
+	var earth=mark_weight(marks,4,f,burst)
+	if water: energy+=MARK_ENERGY*water
+	if earth: hp=minf(MAX_HP,hp+MARK_HEAL*earth)
+	if burst:
+		if water:
+			target.weaken_until=t+MARK_WEAKEN_TIME
+			target.weaken=water
+		fx("resonance",at,Color(Kit.TINT[f]),74,.32)
+		effects.back().forms=marks.keys()
+		marks.clear()
+		if not cd("resound"):
+			audio.cue("resonance")
+			timers.resound=.12
+		shake=maxf(shake,3.)
+	elif t>=target.mark_ready.get(f,0.):
+		marks[f]=t+MARK_TIME
+		target.mark_ready[f]=t+MARK_COOLDOWN
+	return Vector2(1.+MARK_WIND*wind,1.+MARK_FIRE*fire)
+
+func incoming_scale(emitter):
+	var target=boss_mark if emitter==null else emitter
+	if not target.has("marks"): return 1.
+	var water=mark_weight(active_marks(target),3,kit.form,false)
+	# A consumed water mark needs a short window to affect subsequent enemy fire.
+	if t<target.get("weaken_until",0.): water=maxf(water,target.weaken)
+	return 1.-MARK_WATER*water
 
 func hit_unit(m,amount,f=-1):
-	if m.hp<=0 or m.ally>0: return
-	m.hp-=amount+mark_bonus(m,m.p,kit.form if f<0 else f)
+	if m.hp<=0 or m.ally>0 or amount<=0: return
+	var bonus=mark_hit(m,m.p,kit.form if f<0 else f)
+	m.hp-=amount*bonus.x
 
 func regenerate(dt):
 	energy+=50.*dt
@@ -842,7 +949,6 @@ func weapon_step(dt):
 	spray_tick-=fuel/600.
 	if spray_tick<=.00001:
 		spray_tick+=.1
-		audio.cue("shot")
 		for m in mobs:
 			if m.ally<=0 and m.hp>0 and in_flame(m.p,22):
 				hit_unit(m,134.)
@@ -880,7 +986,7 @@ func wind_laser(axis,power,charged):
 	effects.back().r=lerpf(1.75,2.8,extra) if charged else .39
 	effects.back().life=.23 if charged else .09
 	effects.back().maxlife=effects.back().life
-	audio.cue("gust" if charged else "shot")
+	audio.cue("laser" if charged else "shot")
 	var w=lerpf(21.,34.,extra) if charged else 6
 	var landed=false
 	for m in mobs:
@@ -1100,8 +1206,11 @@ func cut_contact():
 		projectile("anchor",pos,a.axis*940,95,charm)
 		anchors-=1
 
+func laser_charging():
+	return cd("windup")>0 or cd("vertical")>0
+
 func charging():
-	return cd("windup")>0 or cd("pulse")>0 or cd("rush_warn")>0
+	return laser_charging() or cd("pulse")>0 or cd("rush_warn")>0
 
 func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shooter=-1):
 	if boss_hp<=0: return
@@ -1127,10 +1236,7 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	if cd("broken")>0:
 		scale*=2.0 if blade else 1.3
 	else:
-		if arena==Arena.ZEKE:
-			if blade: scale*=1.55 if mode==0 else .93
-			elif source=="gun" and mode==0: scale*=.86
-		else: scale*=MATCHUP[mode][f]
+		scale*=mode_multiplier(f,source)
 		if core and source in ["gun","melee"]: scale*=1.16
 		if arena in [Arena.LEGACY,Arena.HAMP] and mode==1 and plating>0:
 			if blade or source!="gun":
@@ -1138,7 +1244,7 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 				if plating==0:
 					fx("nova",boss,Color("7deaff"),210,0.53)
 					poise+=260
-					say("塔盾破碎")
+					if arena==Arena.LEGACY: say("塔盾破碎")
 			elif not ignore:
 				scale*=0.4
 		if not ignore:
@@ -1148,9 +1254,10 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 			if not core:
 				poise*=0.4
 				timers.glance=0.32
-	var bonus=0. if source=="burn" else mark_bonus(boss_mark,boss,f)
+	var bonus=Vector2.ONE if source=="burn" or dmg<=0 else mark_hit(boss_mark,boss,f)
 	if source=="burn": source="melee"
-	var dealt=minf(boss_hp,dmg*scale+(55 if fire_hit else 0)+bonus)
+	poise*=bonus.y
+	var dealt=minf(boss_hp,(dmg*scale+(55 if fire_hit else 0))*bonus.x)
 	boss_hp-=dealt
 	if not cd("damage_window"): burst_damage=0
 	burst_damage+=dealt
@@ -1190,15 +1297,16 @@ func apply_stagger(amount):
 	stagger=0
 	next_attack=1.0
 	shake=9
-	say("核心暴露  /  近战 ×2   远程 ×1.3",3)
+	if arena==Arena.LEGACY: say("核心暴露  /  近战 ×2   远程 ×1.3",3)
 	audio.cue("boom")
 
 func disrupt():
 	if not charging(): return
-	say("蓄力中断")
+	if arena==Arena.LEGACY: say("蓄力中断")
 	next_attack=1.6
 	close_time=0
 	timers.windup=0
+	timers.vertical=0
 	timers.rush_warn=0
 	timers.pulse=0
 	warning=""
@@ -1236,7 +1344,7 @@ func guard_tick(dt):
 			timers.swing=0
 			lunge=0
 
-func hurt(dmg,blockable=true,push=220):
+func hurt(dmg,blockable=true,push=220,emitter=null):
 	if hp<=0 or cd("hurt")>0: return
 	if cd("eagle")>0:
 		if cd("reflect")>0 and cd("bounce")==0:
@@ -1256,6 +1364,7 @@ func hurt(dmg,blockable=true,push=220):
 		timers.inv=0.37
 		fx("nova",pos,Color("6fcfff"),116,0.31)
 		return
+	dmg*=incoming_scale(emitter)
 	if guarding and blockable:
 		if cd("parry")>0:
 			timers.block_glow=0.32
@@ -1350,7 +1459,7 @@ func _process(delta):
 	real_t+=dt
 	queue_redraw()
 	if screen=="ready" and preview:
-		ignition=maxf(0,ignition-dt)
+		advance_ignition(dt)
 		if ignition==0: preview=false
 		return
 	if screen=="win" and finale>0:
@@ -1389,9 +1498,10 @@ func simulate(dt):
 	var speed=480 if kit.form==1 or cd("free_dash") else 392
 	if cd("stun"): speed*=0.24
 	if lunge>0:
-		var shift=minf(lunge,dt*2250)
+		var shift=minf(lunge,dt*LUNGE_SPEED)
 		pos+=lunge_dir*shift
 		lunge-=shift
+	elif cd("winch")>.09: timers.winch=.09
 	focus=arena!=Arena.LEGACY and Input.is_key_pressed(KEY_CTRL)
 	if focus: speed*=.41
 	elif guarding or hold_time>0: speed*=0.52
@@ -1412,6 +1522,9 @@ func simulate(dt):
 	elif menu=="" and repeat_heavy: attack(true,false)
 	elif menu=="" and not spraying and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and hold_time<0: attack(false,false)
 	encounter(dt,rushing,firing,pulsing,returning_fire)
+	for i in range(jam_fields.size()-1,-1,-1):
+		jam_fields[i].life-=dt
+		if jam_fields[i].life<=0: jam_fields.remove_at(i)
 
 func encounter(dt,rushing,firing,pulsing,returning_fire):
 	update_mode(dt,rushing)
@@ -1423,7 +1536,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 	if firing and cd("windup")==0 and cd("broken")==0:
 		timers.beam=0.59
 		timers.hamp_hit=0
-		audio.cue("boom")
+		audio.cue("laser")
 		shake=6
 	if cd("beam")>0:
 		for lane in beam_lanes:
@@ -1474,6 +1587,22 @@ func pick_mode():
 		if mode_bag.back()==mode: mode_bag.reverse()
 	return mode_bag.pop_back()
 
+# The notice and hit resolution must use the same resistance table.
+func mode_multiplier(f,source):
+	if arena!=Arena.ZEKE: return MATCHUP[mode][f]
+	if source=="melee": return 1.55 if mode==0 else .93
+	if source=="gun" and mode==0: return .86
+	return 1.
+
+func resists_weapon():
+	return arena in [Arena.HAMP,Arena.ZEKE] and not cd("broken") and mode_multiplier(kit.form,"melee" if close_combat() else "gun")<1.
+
+func mode_changed():
+	timers.resist_notice=0.
+	if not resists_weapon(): return
+	resisted_form=kit.form
+	timers.resist_notice=2.
+
 func shift_mode(first=false):
 	prior_mode=mode
 	mode=next_mode
@@ -1482,6 +1611,7 @@ func shift_mode(first=false):
 	turn=0
 	plating=1300 if mode==1 else 0
 	if not first:
+		if mode!=prior_mode: mode_changed()
 		timers.transforming=0.82
 		timers.rush_warn=0
 		timers.rush=0
@@ -1588,8 +1718,9 @@ func update_mobs(dt):
 					old_health=maxf(old_health,boss_hp)
 					fx("repair_ray",m.p,Color("39ffcc"),1,0.42)
 				projectile("orb",m.p,(pos-m.p).normalized()*272,53)
+				shots.back().emitter=m
 				m.fire=1.85
-			if m.p.distance_to(pos)<32: hurt(64)
+			if m.p.distance_to(pos)<32: hurt(64,true,220,m)
 		if m.hp<=0: fx("burst",m.p,Color("ffaf55"),55,0.26)
 	mobs=mobs.filter(func(m):return m.hp>0)
 
@@ -1626,9 +1757,18 @@ func update_shots(dt):
 		if s.hostile:
 			var radius=s.get("radius",34 if kind=="crescent" else 21 if kind=="heavy" else (16 if kind in ["rocket","lance"] else 12))
 			var gap=Geometry2D.get_closest_point_to_segment(pos,start,s.p).distance_to(pos)
+			if kind=="orb" and not jam_fields.is_empty():
+				var stop=INF
+				for field in jam_fields:
+					var entry=screen_entry(field,start,s.p)
+					if entry<=1. and entry*dt<=field.life: stop=minf(stop,entry)
+				if stop<=1. and (gap>=radius or stop<=disk_entry(pos,radius,start,s.p)):
+					s.age=10
+					fx("cancel",start.lerp(s.p,stop),Color("79ebff"),17,.16)
+					continue
 			if gap<radius:
 				s.age=10
-				hurt(s.damage,kind!="lance",65)
+				hurt(s.damage,kind!="lance",65,s.get("emitter"))
 			elif arena!=Arena.LEGACY and not s.get("grazed",false) and gap<radius+17 and (s.p-pos).dot(s.v)>0:
 				s.grazed=true
 				if not guarding and not cd("hurt") and not cd("inv") and not cd("eagle"):
@@ -1684,6 +1824,7 @@ func update_shots(dt):
 			continue
 		for m in mobs:
 			if m.ally>0 or m.hp<=0 or m.p.distance_to(Geometry2D.get_closest_point_to_segment(m.p,start,s.p))>r+22: continue
+			if kind=="anchor": latch(m.p)
 			if kind=="shark" or (kind=="anchor" and (s.boost or s.form==4)):
 				m.ally=6
 				m.stun=0
@@ -1707,6 +1848,7 @@ func update_shots(dt):
 			if kind=="shark" and s.boost: timers.fragile=6.0
 			var hit_y=null if kind in ["wave","return"] else contact.y
 			if kind=="anchor":
+				latch(boss)
 				timers.snare=1.35
 				timers.tether=2.4
 				if s.boost: timers.commandeer=4

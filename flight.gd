@@ -344,6 +344,7 @@ func _process(delta):
 	super(delta)
 	home_step(delta)
 	var sortie=lesson<0 and screen in ["fight","pause"]
+	audio.set_spray(screen=="fight" and spraying and not menu and not cutin_left and not cd("attack"))
 	audio.score_step(phase if sortie else 0,screen=="pause",minf(delta,0.05))
 	position=Vector2(sin(real_t*151),cos(real_t*127))*shake*0.48 if screen=="fight" and menu=="" and cutin_left<=0 else Vector2.ZERO
 
@@ -369,7 +370,9 @@ func _draw():
 	elif arena==Arena.ZEKE: zeke_world()
 	elif arena in [Arena.LEGACY,Arena.HAMP]:
 		heavy_unit(now)
-		if screen in ["fight","pause"]: core_telegraph()
+		if screen in ["fight","pause"]:
+			core_telegraph()
+			if arena==Arena.HAMP and cd("vertical"): draw_columns()
 	if cd("windup")>0 or cd("beam")>0:
 		for lane in beam_lanes:
 			draw_beam(lane)
@@ -455,7 +458,6 @@ const ADVISOR_FRAMES=[Rect2(351,0,524,370),Rect2(327,8,548,387),Rect2(393,0,474,
 const ZEKE_ART=preload("res://art/story/zeke.png")
 const ROZE_ART=preload("res://art/story/roze.png")
 const RESCUE_ART=preload("res://art/story/rescue.png")
-const TOGETHER_ART=preload("res://art/story/together.png")
 
 const COMMS_COLORS=[Color("64deff"),Color("ed9aff"),MINT]
 
@@ -539,18 +541,11 @@ func arrival_scene():
 
 func rescue_scene():
 	var u=RESCUE_TIME-epilogue
-	var next=u>=RESCUE_TIME*.5
-	var k=fmod(u,RESCUE_TIME*.5)
-	var a=smoothstep(0,.25,k)*smoothstep(0,.25,RESCUE_TIME*.5-k)
+	var a=smoothstep(0,.25,u)*smoothstep(0,.25,epilogue)
 	box(0,0,1440,810,Color("060d1d"))
-	var art=TOGETHER_ART if next else RESCUE_ART
-	story_panel(art,513-8*k,962,0,810,168,Vector2(0,162 if next else 0),1.22,a)
-	ln(679-8*k,0,511-8*k,810,Color(MINT,a),3)
-	headline(75,180,"AFTER   /   0"+("2" if next else "1"),23,Color(MINT,a))
-	label(72,291,"并肩" if next else "接住你了",56,Color(WHITE,a))
-	label(76,393,"露世" if next else "零衣",23,Color(MINT,a))
-	label(76,455,"我叫露世。下一次，" if next else "机体在下坠……还能赶上！",23,Color(WHITE,a))
-	label(76,495,"让我也握住这把刀吧。" if next else "抓紧我，我们一起回去。",23,Color(WHITE,a))
+	story_panel(RESCUE_ART,513-8*u,962,0,810,168,Vector2.ZERO,1.22,a)
+	ln(679-8*u,0,511-8*u,810,Color(MINT,a),3)
+	label(76,407,"零衣救下了一名昏迷的人类少女。",26,Color(WHITE,a))
 	box(76,683,354,3,NAVY)
 	box(76,683,354*u/RESCUE_TIME,3,MINT)
 	label(76,732,"单击  /  Enter  进入结算",17,DIM)
@@ -688,6 +683,9 @@ func zeke_world():
 		reset_view()
 	var pose=1 if capture or cd("execution") or special in ["line","slice","scissor"] else mode
 	zeke_sprite(at,z_axis,pose,Color("c8949e") if broken else WHITE,roll,scale_factor)
+	if not broken and (cd("windup") or cd("beam")):
+		var charge=clampf(1.-cd("windup")/(1.02-.09*phase),0.,1.)
+		zeke_bits(at,z_axis,charge,1.-cd("beam")/.32 if cd("beam") else 0.)
 	plasma(4,at,88+flash*488,70+flash*401,WHITE if cd("flash") else hue)
 	if cd("salvo"): plasma(4,muzzle(z_axis,z_barrel),139,79,Color(hue,cd("salvo")*9))
 	if broken:
@@ -738,72 +736,26 @@ func reticle():
 	disc(at,3,c)
 
 func front_hud():
+	if arena!=Arena.SWARM: return
 	var shift_down=pos.x>985 and pos.y<233
 	if shift_down: draw_set_transform(Vector2(0,505))
-	if arena==Arena.SWARM:
-		panel(1044,81,370,74,PANEL,RED)
-		if wave_pause>0 and wave_index==SECTOR-1:
-			reset_view()
-			panel(487,336,466,96,PANEL,MINT)
-			mid(720,378,"外环肃清    /    机甲整备",24,MINT,448)
-			mid(720,409,"下一战    两翼夹击   ·   生命补给 +300",17,WHITE,448)
-			if shift_down: draw_set_transform(Vector2(0,505))
-		label(1060,111,("外环拦截" if wave_index<SECTOR else "两翼夹击")+"   /   第 %d 波  ·  共 %d 波"%[1+wave_index%SECTOR,SECTOR],20)
-		label(1060,140,"剩余 %02d    /    "%wave_alive+("后续梯队 × %d   %.1f s"%[reserve,deployment] if reserve else "Ctrl 慢移 · 擦弹补给"),16,ICE)
-		if shift_down: reset_view()
-		panel(284,738,872,48,PANEL,RED)
-		label(306,770,"防卫战   /   0%d    —    02"%(1+floori(float(wave_index)/SECTOR)),18)
-		var span=584./WAVES.size()
-		for i in WAVES.size():
-			var v=1. if i<wave_index else (1.-float(wave_alive)/WAVES[i] if i==wave_index else 0.)
-			box(555+span*i,758,(span-6),9,NAVY)
-			box(555+span*i,758,(span-6)*v,9,MINT)
-		return
-	if arena==Arena.HAMP:
-		var color=Color(MODE_COLOR[mode])
-		panel(1044,81,370,116,PANEL,color)
-		label(1060,110,"汉普   /   "+MODES_CN[mode]+"型",20,color)
-		label(1270,109,"%.1f s"%mode_time,16,ICE)
-		var hint="下一形态   "+MODES_CN[next_mode]+"    ·    瞄准白框"
-		if cd("windup"): hint="主炮锁定   ·   纵向闪避或干扰"
-		elif cd("pulse"): hint="核心过载   ·   撤离红圈"
-		elif cd("rush_warn"): hint="突袭   ·   离开紫色通道"
-		elif plating>0: hint="塔盾展开   ·   近战破甲"
-		label(1060,140,hint,16,ICE)
-		analysis_hud(HAMP_PLANS)
-		if shift_down: reset_view()
-		return
-	var hue=RED if mode else FLOW
-	var alert=("延迟重斩  ·  注意内圈" if z_last=="delay" else "扇形重斩  ·  格挡或离开红区") if z_slash>0 else ("激光锁定  ·  横移或干扰" if cd("windup") else "")
-	match special:
-		"hook","claw": alert="抓取不可格挡   ·   横移或闪避"
-		"line","slice": alert="穿梭二连斩   ·   脱离红线"
-		"withdraw": alert="高速脱离   ·   反击扇面有两道缺口"
-		"orbit": alert="回旋扫射   ·   穿过扇面缺口"
-	if capture: alert="被捕获   /   连按空格挣脱"
-	panel(1044,81,370,116,PANEL,hue)
-	label(1060,110,"泽克   /   "+("近接斩击" if mode else "双炮展开"),20,hue)
-	label(1060,140,alert if alert else ("保持机动，留意紫色刀波" if mode else "近战防御降低    ·    贴身斩击 ×1.55"),16,GOLD if alert else ICE)
-	analysis_hud(COUNTER_PLAN)
-	if support_count:
-		label(1288,109,"增援 × %d"%support_count,16,GOLD)
-	elif escort_count():
-		label(1288,109,"僚机 × %d"%escort_count(),16,ICE)
+	panel(1044,81,370,74,PANEL,RED)
+	if wave_pause>0 and wave_index==SECTOR-1:
+		reset_view()
+		panel(487,336,466,96,PANEL,MINT)
+		mid(720,378,"外环肃清    /    机甲整备",24,MINT,448)
+		mid(720,409,"下一战    两翼夹击   ·   生命补给 +300",17,WHITE,448)
+		if shift_down: draw_set_transform(Vector2(0,505))
+	label(1060,111,("外环拦截" if wave_index<SECTOR else "两翼夹击")+"   /   第 %d 波  ·  共 %d 波"%[1+wave_index%SECTOR,SECTOR],20)
+	label(1060,140,"剩余 %02d    /    "%wave_alive+("后续梯队 × %d   %.1f s"%[reserve,deployment] if reserve else "Ctrl 慢移 · 擦弹补给"),16,ICE)
 	if shift_down: reset_view()
-	if special in ["hook","line"]:
-		var x=clampf(pos.x,156,1284)
-		var y=pos.y+(-112 if pos.y>330 else 116)
-		panel(x-145,y-22,290,38,PANEL,GOLD)
-		mid(x,y+4,alert,17,GOLD,280)
-
-func analysis_hud(plans):
-	if read_form>=0 and read_damage>0:
-		var active=counter_form()>=0
-		var text=plans[read_form] if active else "分析中  %d%%"%floori(100*read_damage/READ_LIMIT)
-		if read_damage>=READ_LIMIT and not active: text="待命"
-		label(1060,169,Kit.FORMS[read_form]+"   /   "+text,16,GOLD if active else ICE)
-		bar(1060,178,335,6,read_damage/READ_LIMIT,Color(Kit.TINT[read_form]))
-	else: label(1060,175,"切换形态命中可重置分析",15,DIM)
+	panel(284,738,872,48,PANEL,RED)
+	label(306,770,"防卫战   /   0%d    —    02"%(1+floori(float(wave_index)/SECTOR)),18)
+	var span=584./WAVES.size()
+	for i in WAVES.size():
+		var v=1. if i<wave_index else (1.-float(wave_alive)/WAVES[i] if i==wave_index else 0.)
+		box(555+span*i,758,(span-6),9,NAVY)
+		box(555+span*i,758,(span-6)*v,9,MINT)
 
 func combo_hud():
 	var tags=[]
@@ -860,6 +812,34 @@ func core_telegraph():
 		panel(boss.x-83,boss.y-146,166,31,PANEL,GOLD)
 		mid(boss.x,boss.y-124,"装甲  /  对准核心",16,GOLD)
 
+func draw_columns():
+	for col in columns:
+		if not col.locked or col.left<=-COLUMN_ACTIVE: continue
+		var x=col.x
+		var w=COLUMN_HALF
+		if not col.fired:
+			var u=1.-col.left/col.lead
+			box(x-w,0,2*w,810,Color(RED,.06+.12*u))
+			for side in [-1,1]:
+				var edge=x+side*w
+				ln(edge,0,edge,810,Color(RED,.64+.36*u),1.8)
+				var track=x+side*w*(1.-u)
+				draw_dashed_line(Vector2(track,0),Vector2(track,810),Color(GOLD,.7),1.4,10.)
+			for i in 9:
+				var y=fposmod(92*i+u*180.,828.)
+				ln(x-9,y-6,x,y,RED,2.)
+				ln(x+9,y-6,x,y,RED,2.)
+		else:
+			var k=clampf(1.+col.left/COLUMN_ACTIVE,0.,1.)
+			box(x-w,0,2*w,810,Color(RED,.57))
+			for side in [-1,1]:
+				ln(x+side*w,0,x+side*w,810,GOLD,2.)
+			draw_set_transform(Vector2(x,405),PI*.5)
+			plasma(3,Vector2.ZERO,1060,110+40*k,Color("ff4640"))
+			reset_view()
+			ln(x,0,x,810,Color(WHITE,.75+.25*k),8.+21.*k)
+			plasma(4,Vector2(x,68),115,90,GOLD)
+
 func draw_beam(lane):
 	if lane>0:
 		var c=Color("ff4646")
@@ -872,15 +852,66 @@ func draw_beam(lane):
 			for i in 18:
 				var x=fposmod(i*84-real_t*126,1512)
 				poly([x,lane,x+14,lane-12,x+20,lane-12,x+6,lane,x+20,lane+12,x+14,lane+12],c)
-			if lane!=aim_y: return
-			panel(559,aim_y-21,322,42,PANEL,RED)
-			mid(720,aim_y+7,warning,20,Color("ff9e86"))
+			if arena==Arena.LEGACY and lane==aim_y:
+				panel(559,aim_y-21,322,42,PANEL,RED)
+				mid(720,aim_y+7,warning,20,Color("ff9e86"))
+
+# Card miniatures for spells, silhouettes for passives. The outer arc is time left.
+const STATUS_TIMES={
+	"free_dash":[5.,-1],"relay":[4.,"relay"],"shell":[5.,-3],"blaze":[5.,2],
+	"power":[9.,"power"],"eagle":[2.2,8],"cascade":[3.5,1],"link":[4.,"link"],
+	"ember":[4.,-2],"grip":[4.,5],"base":[10.,10],"work":[12.,11],"field":[15.,12]
+}
+
+func status_icons():
+	var icons=[]
+	for key in STATUS_TIMES:
+		if cd(key):
+			var spec=STATUS_TIMES[key]
+			icons.append([spec[1],minf(1.,cd(key)/spec[0]),link if key=="link" else 0])
+	if shield: icons.append([7,1.,0])
+	if extra_charge: icons.append(["charge",1.,0])
+	if kit.form==3 and reservoir: icons.append([-3,1.,reservoir])
+	if anchors: icons.append([5,1.,anchors])
+	if next_swap: icons.append([1,1.,0])
+	if kit.reserve: icons.append([kit.reserve[0],1.,0])
+	if kit.grave.size()>=12: icons.append(["B",1.,0])
+	for i in icons.size():
+		var at=Vector2(565+i%12*36,45+floori(i/12.)*36)
+		var icon=icons[i][0]
+		var c=GOLD if typeof(icon)==TYPE_STRING else (mark_color(-icon) if icon<0 else MINT)
+		disc(at,15.5,PANEL)
+		if typeof(icon)==TYPE_INT:
+			if icon<0: insignia(at,-icon,c,1.85)
+			else: paint_art(icon,at,19)
+		else:
+			var x=at.x
+			var y=at.y
+			match icon:
+				"relay":
+					ln(x-7,y-3,x+6,y-3,c,2.)
+					ln(x+2,y-7,x+6,y-3,c,2.)
+					ln(x+7,y+3,x-6,y+3,c,2.)
+					ln(x-2,y+7,x-6,y+3,c,2.)
+				"power":
+					for d in [-2,4]:
+						ln(x-6,y+d+2,x,y+d-3,c,2)
+						ln(x+6,y+d+2,x,y+d-3,c,2)
+				"link":
+					for d in [-1,1]: ring(at+Vector2(d*3,-d*3),5,c,1.6)
+				"charge":
+					poly([x,y-10,x+2,y-2,x+9,y,x+2,y+2,x,y+10,x-2,y+2,x-9,y,x-2,y-2],c)
+				"B": mid(x,y+6,"B",16,c,20)
+		ring(at,14,c,1.8,-PI/2,-PI/2+TAU*icons[i][1])
+		if icons[i][2]:
+			disc(at+Vector2(11,9),7,INK)
+			mid(at.x+11,at.y+13,icons[i][2],11,WHITE,14)
 
 func hud():
 	var tint=Color(Kit.TINT[kit.form])
-	var lower=screen=="fight" and pos.x<614 and pos.y<365
-	if arena==Arena.ZEKE and boss.x<626 and boss.y<390 and (pos.x>614 or pos.y<365): lower=true
-	if lower: draw_set_transform(Vector2(0,406))
+	var lower=screen=="fight" and pos.x<614 and pos.y<267
+	if arena==Arena.ZEKE and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
+	if lower: draw_set_transform(Vector2(0,486))
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
 	label(119,48,Kit.FORMS[kit.form],20,tint)
@@ -912,23 +943,7 @@ func hud():
 			mid(x+49,184,"%.1f s"%cooldown,17,DIM)
 		else:
 			mid(x+49,184,Kit.CARDS[card] if card>=0 else ("机载" if fixed else "空槽"),15 if card>=0 else 14,WHITE if card>=0 else DIM)
-	panel(25,198,509,33,Color("0b2139df"))
-	for f in range(1,5):
-		var color=Color(Kit.TINT[f])
-		var ready=kit.lock[f]<=0
-		var state=" ×"+str(kit.stock[f]) if ready else " %.1f"%kit.lock[f]
-		label(35+(f-1)*67,221,Kit.FORMS[f]+state,14,color if ready else DIM)
-	label(307,221,"牌库 %02d"%kit.deck.size(),15)
-	label(381,221,"墓地 %02d"%kit.grave.size(),15,GOLD if kit.grave.size()>=3 else DIM)
-	label(461,221,"强化" if kit.grave.size()>=3 else "◇◇◇",15,GOLD if kit.grave.size()>=3 else DIM)
-	panel(25,234,509,37,Color("091d35ed"))
-	label(38,258,"E  格挡",15,ICE)
-	label(135,258,"空格  闪避" if not cd("dash_cd") else "闪避   %.1f s"%cd("dash_cd"),15,WHITE if not cd("dash_cd") else DIM)
-	var stocked=supply>=100 or kit.grave.size()>=12
-	var text="G  回收  %d%%"%int(supply)
-	if stocked: text="G   回收就绪"
-	if cd("restock")>0: text="G   回收  %.1f"%cd("restock")
-	label(320,258,text,16,MINT if stocked and not cd("restock") else WHITE)
+	if screen=="fight": status_icons()
 	reset_view()
 	panel(1177,24,237,45)
 	label(1196,54,"%02d : %02d"%[int(t/60),int(t)%60],20)
@@ -939,38 +954,12 @@ func hud():
 			var p=Vector2(clampf(pos.x+57,55,1380),clampf(pos.y-50-(.56-cd("loss"))*66,157,666))
 			mid(p.x+1,p.y+1,"−%d"%roundi(last_loss),22,Color(INK,fade),100)
 			mid(p.x,p.y,"−%d"%roundi(last_loss),22,Color(GOLD if cd("block_glow") else RED,fade),100)
-		if cd("note")>0 and cd("pulse")==0:
-			panel(552,40,434,41,Color("071a32cd"))
-			mid(769,68,notice,17,WHITE,420)
-		var status=[]
-		if cd("link"):
-			panel(562,98,194,37,PANEL,GOLD)
-			label(574,123,"CHAIN  ×%d    %.1f s"%[link,cd("link")],17,GOLD)
-		if extra_charge: status.append("下次强化")
-		for pair in [["field","零区"],["work","战刀机"],["base","基地"],["free_dash","借风"],["shell","水盾"],["ember","附火"],["grip","牵引"]]:
-			if cd(pair[0])>0: status.append(pair[1]+" %.1f"%cd(pair[0]))
-		for pair in [["blaze","烈火"],["power","增伤"],["eagle","无敌"],["relay","接力"]]:
-			if cd(pair[0])>0: status.append(pair[1]+" %.1f"%cd(pair[0]))
-		if kit.form==3: status.append("蓄水 %d/4"%reservoir)
-		if cd("cascade"): status.append("连刀 %.1f"%cd("cascade"))
-		if kit.grave.size()>=12: status.append("B 联合轰击")
-		if cd("route"):
-			panel(764,98,252,37,PANEL,MINT)
-			label(777,123,"换装 ×%d   %s"%[route_chain,route_name],17,MINT)
-		if graze and not cd("route"): mid(955,122,"擦弹  ×%d"%graze,16,MINT if cd("graze") else WHITE,128)
+		if cd("note")>0 and not cd("pulse"):
+			mid(770,129,notice,16,INK,430)
+			mid(769,128,notice,16,WHITE,430)
 		label(1014,53,"闪避 %.1f s"%cd("dash_cd") if cd("dash_cd") else "闪避就绪",17,DIM if cd("dash_cd") else MINT)
-		if shield: status.append("护航")
-		if anchors>0: status.append("抓锚 ×%d"%anchors)
-		if next_swap: status.append("连刀待命")
-		if kit.reserve: status.append("预留 "+Kit.CARDS[kit.reserve[0]])
-		if status:
-			if lower: draw_set_transform(Vector2(0,406))
-			for j in mini(2,ceili(status.size()/5.0)):
-				var row=status.slice(j*5,j*5+5)
-				panel(24,275+j*25,16+row.size()*103,25,Color("0b2139df"))
-				for k in row.size(): label(36+k*103,294+j*25,row[k],14,GOLD)
-			reset_view()
 		var tag=pos+Vector2(0,86 if pos.y<620 else -92)
+		if ignition and kit.form==2: tag.y+=28. if pos.y<620 else -28.
 		panel(tag.x-42,tag.y-12,84,21,Color("0a192cce"))
 		var weapon=("B 模式" if melee else "A 模式") if kit.form else "剑术"
 		if guarding: weapon="全挡" if guard_factor()>=1 else "减伤%d%%"%roundi(guard_factor()*100)
@@ -978,7 +967,11 @@ func hud():
 	front_hud()
 	if arena==Arena.SWARM: return
 	var max_health=ZEKE_HP if arena==Arena.ZEKE else BOSS_HP
-	if cd("immune"): label(1068,219,"干扰抗性  %.1f s"%cd("immune"),15,WHITE)
+	var resist=screen=="fight" and cd("resist_notice")>0 and kit.form==resisted_form and resists_weapon()
+	if resist:
+		var opacity=minf(1.,cd("resist_notice")*4.)
+		panel(541,691,358,33,Color(PANEL,opacity*.94))
+		mid(720,714,"它在抵抗我的「%s」攻击！"%Kit.FORMS[kit.form],17,Color(GOLD,opacity),348)
 	panel(144,730,1152,62,PANEL,Color("fb7764"))
 	label(167,757,"闪术兵器    /    汉普" if arena==Arena.HAMP else "闪刀姬    /    泽克",19)
 	label(448,756,"PHASE  0%d"%phase,16,GOLD)
@@ -995,7 +988,7 @@ func hud():
 		var opacity=minf(1,cd("damage_window")*4)
 		box(edge-2,766,4,16,Color(WHITE,opacity))
 		if glow>0: plasma(4,Vector2(edge,774),94*glow,41*glow,GOLD)
-		if burst_damage>=340:
+		if burst_damage>=340 and (not resist or absf(edge-720)>240):
 			var anchor=clampf(edge,214,1224)
 			panel(anchor-50,694,100,31,Color(PANEL,opacity*0.9))
 			mid(anchor,717,"−%.1f %%"%(100*burst_damage/max_health),17,Color(GOLD,opacity))
@@ -1120,7 +1113,10 @@ func guide():
 		if id>=0: paint_art(id,Vector2(741,y+9),57)
 		label(786,y,["1","2","3","4"][i]+"    "+(Kit.CARDS[id] if id>=0 else "空槽"),19,GOLD)
 		if id>=0: label(786,y+34,Kit.DESC[id],14)
-	label(198,622,"格挡前 0.5 秒免伤，之后减伤逐渐衰减。雫空衰减较慢。松开 E 满 0.3 秒恢复。",17,ICE)
+	label(198,596,"格挡前 0.5 秒免伤，雫空衰减较慢。松开 E 满 0.3 秒恢复。",16,ICE)
+	label(718,596,"牌库 %d    墓地 %d    回收 %d%%"%[kit.deck.size(),kit.grave.size(),supply],16,ICE)
+	label(198,628,"异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
+	label(872,628,"标记 12 秒，冷却 24 秒，集齐三枚再击翻倍",15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
 	label(198,703,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
 	label(1010,703,"Backspace  返回整备",17,GOLD)

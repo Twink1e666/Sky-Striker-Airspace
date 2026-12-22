@@ -20,7 +20,7 @@ var z_burst=0
 var z_interval=0.
 
 const ARRIVAL=3.4
-const RESCUE_TIME=6.6
+const RESCUE_TIME=3.6
 var epilogue=0.
 var z_barrel=0
 
@@ -140,10 +140,11 @@ func spawn_wave():
 	say(BRIEFINGS[wave_index],3.2)
 	audio.cue("alert")
 
-func pellet(at,axis,speed,damage=LOW,style=0):
+func pellet(at,axis,speed,damage=LOW,style=0,emitter=null):
 	projectile("orb",at,axis*speed,damage)
 	shots.back().radius=7. if damage==LOW else 11.
 	shots.back().palette=style
+	if emitter!=null: shots.back().emitter=emitter
 
 func fire_pattern(m):
 	var axis=m.p.direction_to(pos)
@@ -155,26 +156,26 @@ func fire_pattern(m):
 	match m.role:
 		"fan":
 			var width=2 if level==0 else 3
-			for i in range(-width,width+1): pellet(m.p,axis.rotated(i*.235),speed+38)
+			for i in range(-width,width+1): pellet(m.p,axis.rotated(i*.235),speed+38,LOW,0,m)
 		"bloom":
 			# A missing pair creates one wide, rotating escape lane.
 			var petals=16+2*level
 			for i in range(2,petals):
-				pellet(m.p,Vector2.RIGHT.rotated(m.angle+TAU*i/petals),speed,LOW,1)
+				pellet(m.p,Vector2.RIGHT.rotated(m.angle+TAU*i/petals),speed,LOW,1,m)
 			m.angle+=.56
 		"spiral":
 			if m.burst==0: m.burst=6+level
 			for i in 3:
-				pellet(m.p,Vector2.RIGHT.rotated(m.angle+TAU*i/3.),speed,LOW,2)
+				pellet(m.p,Vector2.RIGHT.rotated(m.angle+TAU*i/3.),speed,LOW,2,m)
 			m.angle+=.173*(-1 if m.slot%2 else 1)
 			m.burst-=1
 			if m.burst: m.fire=.14
 		"sniper":
 			var end=m.p+m.vector*1590.
 			ray_flash(m.p,end,Color("ffae38"))
-			audio.cue("shot")
+			audio.cue("laser")
 			if Geometry2D.get_closest_point_to_segment(pos,m.p,end).distance_to(pos)<=9:
-				hurt(MID)
+				hurt(MID,true,220,m)
 			m.fire=3.7
 		"ram":
 			m.rush=.48
@@ -205,7 +206,7 @@ func squad_step(dt):
 			var start=m.p
 			m.p=(m.p+m.vector*dt*1030).clamp(Vector2(68,165),Vector2(1372,665))
 			if Geometry2D.get_closest_point_to_segment(pos,start,m.p).distance_to(pos)<31:
-				hurt(MID)
+				hurt(MID,true,220,m)
 				m.rush=0
 			continue
 		var goal=m.goal+Vector2(56*sin(t*1.3+m.slot),31*cos(t*1.8+m.slot*2.4))
@@ -267,6 +268,7 @@ func swarm_step(dt):
 
 func enter_zeke():
 	arena=Arena.ZEKE
+	jam_fields.clear()
 	boss_mark.clear()
 	burns.clear()
 	mobs.clear()
@@ -340,7 +342,6 @@ func deploy_pods():
 	for side in [-1,1]:
 		mobs.append({"p":boss+z_axis*80,"hp":780.,"max_hp":780.,"stun":0.,"ally":0.,"fire":2.15+side*.44,
 			"slot":side,"role":"pod","medic":false,"vector":Vector2.ZERO,"warn":false})
-	say("浮游炮分离   /   击破、干扰或用强化抓锚夺取",2.6)
 	audio.cue("shift")
 
 func pods_step(dt):
@@ -368,7 +369,7 @@ func pods_step(dt):
 			p.vector=p.p.direction_to(pos)
 		elif p.fire<=0:
 			for i in range(-2,3):
-				pellet(p.p,p.vector.rotated(i*.22),278,LOW,1)
+				pellet(p.p,p.vector.rotated(i*.22),278,LOW,1,p)
 			p.fire=3.65+side*.37
 			p.warn=false
 	for p in mobs:
@@ -383,7 +384,6 @@ func pods_step(dt):
 
 # Keep the read on the frame that dealt damage, including shots still in flight.
 const READ_LIMIT=3800.
-const COUNTER_PLAN=["侧切封刀","预判截击","脱离反击","破盾擒拿","追身压制"]
 var read_form=-1
 var read_damage=0.
 var support_time=0.
@@ -741,7 +741,7 @@ func zeke_step(dt,firing):
 	if firing and not cd("windup"):
 		timers.beam=.32
 		beam_hit=false
-		audio.cue("impact")
+		audio.cue("laser")
 		shake=4
 	if cd("beam"):
 		if beam_hit: return
@@ -781,6 +781,7 @@ func zeke_step(dt,firing):
 	z_switch=z_switch+dt if desired!=mode else 0.
 	if z_switch>.42:
 		mode=desired
+		mode_changed()
 		z_switch=0
 		z_burst=0
 		timers.transforming=.32
@@ -817,7 +818,55 @@ func zeke_step(dt,firing):
 var hamp_last=""
 var hamp_moves={}
 var hamp_summon=0.
-const HAMP_PLANS=["突进封刀","前置瞄准","过载驱离","延迟重炮","主炮压制"]
+
+# Every beam locks its own column at the start of its warning. No tracking after lock.
+const COLUMN_HALF=31.
+const COLUMN_ACTIVE=.19
+var columns=[]
+
+func start_columns():
+	columns.clear()
+	var warning_time=.84-.06*phase
+	var interval=.425-.035*phase
+	for i in range(3+phase):
+		columns.append({"left":warning_time+i*interval,"lead":warning_time,
+			"x":0.,"locked":false,"fired":false,"hit":false})
+	timers.vertical=columns.back().left+COLUMN_ACTIVE
+	timers.laser_lock=timers.vertical+3.
+	timers.column_cd=timers.vertical+7.
+	next_attack=timers.vertical+.7
+	audio.cue("alert")
+	column_step(0.)
+
+func column_step(dt):
+	if not cd("vertical") or cd("broken"):
+		columns.clear()
+		return
+	for i in columns.size():
+		var col=columns[i]
+		col.left-=dt
+		if col.left>col.lead or col.left<=-COLUMN_ACTIVE: continue
+		if not col.locked:
+			var offset=0.
+			if i%2:
+				# Alternate a direct shot with a lead shot. Cover the exit if stationary.
+				offset=style_drift.x*122.
+				if absf(offset)<70.: offset=109. if pos.x<525 else -109.
+			col.x=clampf(pos.x+offset,43.,1015.)
+			col.locked=true
+		if col.left>0: continue
+		if not col.fired:
+			col.fired=true
+			audio.cue("laser")
+			timers.kickback=.16
+			shake=maxf(shake,3.)
+		if not col.hit and absf(pos.x-col.x)<=COLUMN_HALF:
+			if not cd("inv") and not cd("eagle"): col.hit=true
+			hurt(MID)
+
+func disrupt():
+	super()
+	if not cd("vertical"): columns.clear()
 
 func launch_hamp():
 	begin()
@@ -829,6 +878,7 @@ func launch_hamp():
 	read_form=-1
 	read_damage=0
 	shell_marks.clear()
+	columns.clear()
 	hamp_last=""
 	hamp_moves.clear()
 	hamp_summon=4.
@@ -840,7 +890,7 @@ func launch_hamp():
 	next_mode=pick_mode()
 	mode_time=13.
 	next_attack=1.25
-	say("汉普   /   瞄准白框内的核心，留意主炮锁定",3.)
+	timers.note=0.
 	audio.cue("alert")
 
 func summon():
@@ -889,11 +939,13 @@ func pattern():
 	if counter==0: choices.rush=7.
 	if counter==3: choices.cannon+=7.
 	if counter==2 and pos.distance_to(boss)<PULSE_RADIUS+100: choices.pulse=9.
-	if not cd("silenced") and not cd("laser_lock"): choices.beam=10. if counter in [1,4] else 3.+phase
+	if not cd("silenced") and not cd("laser_lock"):
+		choices.beam=10. if counter in [1,4] else 3.+phase
+		if not cd("column_cd"): choices.vertical=4.+phase+(3. if mode==2 else 0.)
 	if cd("snare"): choices.erase("rush")
 	if close_combat():
 		choices.spread*=.25
-		choices.missiles*=.48
+		choices.missiles*=.39
 		choices.cannon+=2.
 	var action=draw_move(choices,hamp_last)
 	hamp_last=action
@@ -904,6 +956,7 @@ func pattern():
 	var aim_point=pos+style_drift*(142 if counter==1 else 45)
 	match action:
 		"battery": mark_salvo()
+		"vertical": start_columns()
 		"beam":
 			aim_y=clampf(aim_point.y,125,709)
 			beam_lanes=[aim_y]
@@ -945,6 +998,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 	tactics_step(dt)
 	if arena==Arena.HAMP:
 		shell_step(dt)
+		column_step(dt)
 		if not cd("memory"): read_damage=maxf(0,read_damage-dt*1200.)
 		super(dt,rushing,firing,pulsing,returning_fire)
 		return

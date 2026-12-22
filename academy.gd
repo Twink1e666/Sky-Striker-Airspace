@@ -195,13 +195,13 @@ func cut_contact():
 	if summary.melee>before and ((lesson==2 and charged) or (lesson==9 and kit.form==2 and cd("blaze")>0)):
 		practice_hit=true
 
-func hurt(dmg,blockable=true,push=220):
+func hurt(dmg,blockable=true,push=220,emitter=null):
 	if lesson<0:
-		super(dmg,blockable,push)
+		super(dmg,blockable,push,emitter)
 		return
 	if cd("hurt")>0: return
 	var was_dashing=cd("dash")>0 and cd("inv")>0
-	super(minf(24,dmg),blockable,push)
+	super(minf(24,dmg),blockable,push,emitter)
 	if lesson==4:
 		successes=0
 		shot_answer=true
