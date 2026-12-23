@@ -35,7 +35,7 @@ func _input(event):
 				return
 			for j in 6: recycle(kit.grave.back())
 			clear_hostile()
-			for j in range(-2,3): projectile("wave",pos,aim().rotated(j*.25)*1060,680,true)
+			for j in range(-2,3): ranged_shot("wave",pos,aim().rotated(j*.25)*1060,680,true)
 			fx("nova",pos,Color("83ffe4"),400,.65)
 			audio.cue("boom")
 			say("联合轰击   /   6 张魔法回到牌库")
@@ -71,7 +71,7 @@ func announce_route(title):
 func local_blast(at,radius,damage,poise,color):
 	for m in mobs:
 		if m.ally<=0 and m.p.distance_to(at)<=radius: hit_unit(m,damage)
-	if arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA] and boss.distance_to(at)<radius+fighter_radius():
+	if arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA,Arena.ACE] and boss.distance_to(at)<radius+fighter_radius():
 		strike(damage,poise,true,null,false,"switch")
 	fx("detonation",at,color,radius,.38)
 
@@ -94,7 +94,7 @@ func change_form(f,immediate=false):
 			lunge_dir=axis
 			lunge=minf(235.,pos.distance_to(at))
 			local_blast(at,173,(535 if f==2 else 405)*scale_by,290 if f==4 else 95,color)
-			if f==2: projectile("flare",pos,axis*975,430*scale_by)
+			if f==2: ranged_shot("flare",pos,axis*975,430*scale_by)
 		13,23,43:
 			clear_hostile(230)
 			shield=2 if old==4 else maxi(1,shield)
@@ -139,7 +139,7 @@ func attack(heavy,charged):
 	super(heavy,charged)
 	if arena==Arena.LEGACY or not ready or not cd("attack"): return
 	if heavy and kit.form==3 and reservoir and not close_combat():
-		projectile("wave",pos,volley_axis*1180,230*reservoir)
+		ranged_shot("wave",pos,volley_axis*1180,230*reservoir)
 		reservoir=0
 	if kit.form==1 and not melee and not heavy and not charged and cd("slip") and not close_combat():
 		projectile("seek",pos,volley_axis.rotated(.18)*975,78)

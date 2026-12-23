@@ -132,7 +132,7 @@ func run():
 	g.melee=false
 	g.evade(Vector2.UP)
 	tap(1)
-	var base=87*g.Kit.GUN_DAMAGE[3]
+	var base=174*g.Kit.GUN_DAMAGE[3]
 	check(is_equal_approx(g.shots.back().damage,base*1.85),"parry plus slip")
 	step(16)
 	tap(1)

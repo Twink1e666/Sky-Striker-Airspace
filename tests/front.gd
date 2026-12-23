@@ -129,7 +129,7 @@ func run():
 	g.timers.blaze=2
 	g.attack(false,false)
 	step(38)
-	check(g.mobs[0].hp==595 and g.mobs[1].hp==595 and g.mobs[2].hp==1000,"one explosion, bounded AOE")
+	check(g.mobs[0].hp==190 and g.mobs[1].hp==190 and g.mobs[2].hp==1000,"one explosion, bounded AOE")
 	check(g.effects.filter(func(e): return e.kind=="detonation").size()==1,"single detonation")
 	near_zeke()
 	g.strike(100,0,false,null,false,"melee")

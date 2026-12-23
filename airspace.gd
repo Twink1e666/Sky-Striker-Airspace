@@ -98,9 +98,27 @@ func draw_hamp(at,angle,zoom,tint):
 	draw_texture(HAMP,-HAMP_CORE,tint)
 	reset_view()
 
+func thrust_wake(at,velocity,hue,width,factor):
+	var amount=smoothstep(90.,930.,velocity.length())*factor
+	if amount<.03: return
+	draw_set_transform(at,velocity.angle()+PI)
+	for side in [-1,1]:
+		var tip=Vector2(97.,width*side)
+		var ext=amount*(245.+19.*sin(t*32.+side))
+		plasma(2,tip+Vector2(ext*.39,0),ext*1.58,62.,Color(hue,amount*.8))
+		for i in 3:
+			var root=tip+Vector2(0,10.*(i-1))
+			draw_line(root,root+Vector2(ext*(1.-i*.18),side*(i-1)*9.),Color(hue,amount*.46),3.-i,true)
+		plasma(4,tip,119,34,Color(WHITE,amount*.72))
+	reset_view()
+
 func chassis(id,angle,scale_factor,tint):
 	if arena==Arena.HAMP:
 		var zoom=scale_factor*.585
+		if not cd("rush") and not cd("broken"):
+			thrust_wake(boss,hamp_velocity,Color(MODE_COLOR[id]),79.,.9)
+			if hamp_velocity.length()>500:
+				draw_hamp(boss-hamp_velocity.limit_length(1000)*.047,angle,zoom,Color(1.,.4,.48,.165))
 		if cd("rush"):
 			for i in range(3,0,-1):
 				var offset=Vector2(39*i*cos((1.-cd("rush")/.72)*PI),0)
@@ -163,6 +181,7 @@ func heavy_unit(now):
 	var dive=sin(PI*cd("rush")/0.72)
 	var bank=0.035*sin(now*1.65)+0.46*dive-0.46*cd("recoil")-0.18*cd("beam")
 	if arena==Arena.HAMP:
+		if not dive and not broken: bank-=clampf(hamp_velocity.y/3900.,-.23,.23)
 		bank+=.085*clampf((pos.y-boss.y)/225.,-1.,1.)-.12*cd("rush_warn")+.08*cd("salvo")
 		if cd("battery") and not broken:
 			bank+=.15*sin(cd("battery")*5.)-.19*cd("kickback")/.16

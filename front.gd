@@ -186,7 +186,7 @@ func fire_pattern(m):
 				old_health=maxf(old_health,boss_hp)
 				fx("repair_ray",m.p,Color("4bff94"),1,.42)
 			for unit in mobs:
-				if unit!=m and unit.ally<=0 and unit.hp>0 and m.p.distance_to(unit.p)<390:
+				if unit!=m and not unit.get("wing",false) and unit.role!="pod" and unit.ally<=0 and unit.hp>0 and m.p.distance_to(unit.p)<390:
 					var repair=minf(37.5,unit.max_hp-unit.hp)
 					if repair>0:
 						unit.hp+=repair
@@ -194,9 +194,12 @@ func fire_pattern(m):
 			fx("nova",m.p,Color("5dffc7"),390,.46)
 			m.fire=4.4
 
+func drone_goal(m):
+	return m.goal+Vector2(56*sin(t*1.3+m.slot),31*cos(t*1.8+m.slot*2.4))
+
 func squad_step(dt):
 	for m in mobs:
-		if m.hp<=0 or m.role=="pod": continue
+		if m.hp<=0 or m.role=="pod" or m.get("wing",false): continue
 		m.stun=maxf(0,m.stun-dt)
 		if m.stun:
 			m.rush=0
@@ -211,7 +214,7 @@ func squad_step(dt):
 				hurt(MID,true,220,m)
 				m.rush=0
 			continue
-		var goal=m.goal+Vector2(56*sin(t*1.3+m.slot),31*cos(t*1.8+m.slot*2.4))
+		var goal=drone_goal(m)
 		if not m.warn:
 			var previous=m.p
 			m.p=m.p.move_toward(goal,dt*(343+(mini(wave_index,4) if arena==Arena.SWARM else phase)*22))
@@ -262,13 +265,13 @@ func swarm_step(dt):
 		wave_index+=1
 		if wave_index<WAVES.size():
 			if wave_index==SECTOR:
-				hp=minf(MAX_HP,hp+150)
+				hp=minf(MAX_HP,hp+300)
 				kit.unlock()
 				energy+=MAX_EN*.25
 			spawn_wave()
 		else: enter_zeke()
 
-func enter_zeke():
+func enter_zeke(resupply=true):
 	arena=Arena.ZEKE
 	jam_fields.clear()
 	boss_mark.clear()
@@ -278,11 +281,12 @@ func enter_zeke():
 	boss=Vector2(1180 if pos.x<720 else 260,393)
 	boss_hp=ZEKE_HP
 	old_health=ZEKE_HP
-	hp=minf(MAX_HP,hp+130)
-	energy+=MAX_EN*.25
-	kit.unlock()
-	for f in range(1,5):
-		if kit.stock[f]==0: kit.recover(f)
+	if resupply:
+		hp=minf(MAX_HP,hp+260)
+		energy+=MAX_EN*.25
+		kit.unlock()
+		for f in range(1,5):
+			if kit.stock[f]==0: kit.recover(f)
 	stagger=0
 	plating=0
 	mode=0
@@ -363,7 +367,7 @@ func pods_step(dt):
 			p.warn=false
 			p.ally-=dt
 			if p.fire<=0:
-				projectile("return",p.p,p.p.direction_to(boss)*1150,225)
+				ranged_shot("return",p.p,p.p.direction_to(boss)*1150,225)
 				p.fire=.63
 			if p.ally<=0: p.hp=0
 		elif p.fire<=.74 and not p.warn:
@@ -427,7 +431,7 @@ func escort_count():
 	return count
 
 func support_step(dt):
-	support_time-=dt
+	support_time-=dt*boss_tempo()
 	if support_time>0 or cd("broken"): return
 	if not support_count:
 		support_count=mini(phase+2,6-escort_count())
@@ -715,8 +719,11 @@ func start_move(action):
 			z_interval=0
 			next_attack=.78-.1*phase
 
+func zeke_phase():
+	return 3 if boss_hp<ZEKE_HP*.3 else (2 if boss_hp<ZEKE_HP*.68 else 1)
+
 func zeke_step(dt,firing):
-	phase=3 if boss_hp<ZEKE_HP*.3 else (2 if boss_hp<ZEKE_HP*.68 else 1)
+	phase=zeke_phase()
 	if not cd("memory"): read_damage=maxf(0,read_damage-dt*1200.)
 	pods_step(dt)
 	support_step(dt)
@@ -772,7 +779,7 @@ func zeke_step(dt,firing):
 	var gap=boss.distance_to(pos)
 	var toward=boss.direction_to(pos) if gap>1 else z_axis
 	z_axis=toward
-	z_move-=dt
+	z_move-=dt*boss_tempo()
 	if z_move<=0 and not cd("snare") and not should_withdraw(gap):
 		zeke_dash()
 		return
@@ -811,7 +818,7 @@ func zeke_step(dt,firing):
 			z_burst-=1
 			z_interval=.17
 		return
-	next_attack-=dt
+	next_attack-=dt*boss_tempo()
 	if next_attack>0 or z_switch>0: return
 	start_move(choose_move(gap))
 
@@ -854,7 +861,7 @@ func column_step(dt):
 				# Alternate a direct shot with a lead shot. Cover the exit if stationary.
 				offset=style_drift.x*122.
 				if absf(offset)<70.: offset=109. if pos.x<525 else -109.
-			col.x=clampf(pos.x+offset,43.,1015.)
+			col.x=clampf(pos.x+offset,43.,FIELD_RIGHT)
 			col.locked=true
 		if col.left>0: continue
 		if not col.fired:
@@ -870,6 +877,34 @@ func disrupt():
 	super()
 	if not cd("vertical"): columns.clear()
 
+var hamp_velocity=Vector2.ZERO
+var hamp_destination=Vector2.ZERO
+var hamp_cross=0.
+
+func heavy_drift(dt,y):
+	if arena!=Arena.HAMP:
+		super(dt,y)
+		return
+	if cd("rush_warn"):
+		boss=boss.move_toward(Vector2(1120,rush_y),dt*1050.)
+		hamp_cross=0.
+		return
+	if charging() or cd("beam") or cd("transforming") or cd("counter") or cd("kickback"):
+		hamp_cross=0.
+		return
+	hamp_cross-=dt
+	if hamp_cross<=0:
+		var closing=boss.x>972.
+		var reach=[215.,331.,410.,370.][mode]
+		var x=clampf(pos.x+reach,635.,886.) if closing else 1215.
+		var lane=pos.y+style_drift.y*150.
+		if absf(lane-boss.y)<112. or not closing: lane=551. if boss.y<405 else 242.
+		hamp_destination=Vector2(x,clampf(lane,201.,607.))
+		hamp_cross=randf_range(1.01,1.43)-phase*.083
+	var delta=hamp_destination-boss
+	var speed=minf(820.+phase*96.,198.+delta.length()*5.7)
+	boss=boss.move_toward(hamp_destination,speed*dt)
+
 func launch_hamp():
 	begin()
 	arena=Arena.HAMP
@@ -884,6 +919,8 @@ func launch_hamp():
 	hamp_last=""
 	hamp_moves.clear()
 	hamp_summon=4.
+	hamp_cross=0.
+	hamp_velocity=Vector2.ZERO
 	# Always open with the visible assault rig, then shuffle the other three.
 	mode=0
 	plating=0
@@ -912,7 +949,7 @@ func update_mobs(dt):
 	if arena!=Arena.HAMP:
 		super(dt)
 		return
-	hamp_summon-=dt
+	hamp_summon-=dt*boss_tempo()
 	if hamp_summon<=0 and not cd("broken"): summon()
 	squad_step(dt)
 	for m in mobs:
@@ -1002,7 +1039,9 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 		shell_step(dt)
 		column_step(dt)
 		if not cd("memory"): read_damage=maxf(0,read_damage-dt*1200.)
+		var start=boss
 		super(dt,rushing,firing,pulsing,returning_fire)
+		hamp_velocity=hamp_velocity.lerp((boss-start)/maxf(dt,.001),1.-exp(-dt*14.))
 		return
 	if arena==Arena.SWARM: swarm_step(dt)
 	else:

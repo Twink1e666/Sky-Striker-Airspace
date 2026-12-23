@@ -1,6 +1,5 @@
 extends "res://flight.gd"
 
-const LAB_TILE=Rect2(996,477,378,56)
 const DUMMY_HP=100000.
 var lab=false
 var console_open=false
@@ -99,7 +98,7 @@ func fit(f):
 func _input(event):
 	var key=event.keycode if event is InputEventKey and event.pressed and not event.echo else 0
 	var mouse=event.button_index if event is InputEventMouseButton and event.pressed else 0
-	if screen=="ready" and not drawer and not preview_form and not preview and (key==KEY_F1 or (mouse==1 and LAB_TILE.has_point(event.position))):
+	if screen=="ready" and not drawer and not preview_form and not preview and key==KEY_F1:
 		start_lab()
 		console_open=true
 		return
@@ -307,14 +306,6 @@ func finish_battle():
 		console_open=true
 		return
 	super()
-
-func title_screen():
-	super()
-	if not drawer and slide<=0 and not preview_form:
-		panel(996,477,378,56,Color("143d55") if LAB_TILE.has_point(get_local_mouse_position()) else PANEL,MINT)
-		headline(1020,513,"F1   /   LAB",21,MINT)
-		label(1206,513,"自由训练场",19,WHITE)
-		arrow(1335,505,1,MINT)
 
 func front_hud():
 	if not lab or arena!=Arena.SWARM:

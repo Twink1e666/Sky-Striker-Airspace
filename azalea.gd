@@ -482,7 +482,7 @@ func az_step(dt):
 		az_paths.clear()
 		az_set("recover",.65)
 		return
-	az_left=maxf(0.,az_left-dt)
+	az_left=maxf(0.,az_left-dt*(boss_tempo() if az_state in ["recover","rest"] else 1.))
 	var u=az_progress()
 	if az_state in ["step","rest","recover","arrival"]: az_aim=az_direction()
 	if az_state=="arrival":

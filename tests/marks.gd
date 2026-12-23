@@ -53,7 +53,7 @@ func boss_marks():
 	var before=g.boss_hp
 	g.strike(80.,40.)
 	check(before-g.boss_hp==90. and g.stagger==50.,"Raye half wind and half fire")
-	check(g.energy==15. and g.hp==903.75 and is_equal_approx(g.incoming_scale(null),.9),"Raye half water and earth")
+	check(g.energy==15. and g.hp==907.5 and is_equal_approx(g.incoming_scale(null),.9),"Raye half water and earth")
 	g.fit(4)
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.keys()==[0,2,4] and g.stagger==120.,"third mark arms without consuming earlier marks")
@@ -67,7 +67,7 @@ func boss_marks():
 	g.hp=900
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.is_empty() and before-g.boss_hp==3140. and g.stagger==290.,"fourth distinct color doubles all four weights and adds true damage")
-	check(g.energy==30. and g.hp==922.5 and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
+	check(g.energy==30. and g.hp==945. and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
 	g.strike(80.,40.)
 	check(g.boss_mark.marks.is_empty() and g.stagger==330.,"no repeated burst or cooldown reset")
 	g.t+=3.
@@ -88,7 +88,7 @@ func fourth_color():
 		var before=target.hp
 		g.hit_unit(target,100)
 		check(before-target.hp==(3150. if form else 3175.) and target.marks.is_empty(),"fourth color %d detonates immediately"%form)
-		check(g.energy==(60. if form else 90.) and g.hp==(1015. if form else 1022.5),"includes fourth mark rewards")
+		check(g.energy==(60. if form else 90.) and g.hp==(1030. if form else 1045.),"includes fourth mark rewards")
 		check(is_equal_approx(g.incoming_scale(target),.6 if form else .4),"water burst weakens only this target")
 		check(target.mark_ready[form]==24.,"triggering mark also goes on cooldown")
 

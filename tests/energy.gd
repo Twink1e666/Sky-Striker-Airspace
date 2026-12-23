@@ -59,7 +59,7 @@ func protection():
 	step(51)
 	g.energy=1500
 	g.hurt(150)
-	check(g.revived and not g.kit.form and g.hp==750 and g.cd("barrier_cd")>49,"cooldown survives emergency ejection")
+	check(g.revived and not g.kit.form and g.hp==1500 and g.cd("barrier_cd")>49,"cooldown survives emergency ejection")
 	setup(0)
 	g.hp=1
 	g.energy=1199
@@ -106,7 +106,7 @@ func boss_tuning():
 	g.energy=0
 	g.hp=1000
 	g.enter_zeke()
-	check(g.hp==1130,"pre-boss health supply halved")
+	check(g.hp==1260,"full pre-boss health supply")
 	check(g.energy==375,"pre-boss supply halved")
 
 func run():

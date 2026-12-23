@@ -19,7 +19,46 @@ float turbulence(vec2 p){
 }
 #include "res://deployment.gdshaderinc"
 void fragment(){
-	if(UV.x>=41.9){
+	if(UV.x>=45.9){
+		// Project the honeycomb across a curved barrier, leaving the reactor visible.
+		vec2 p=((UV-vec2(46.,0.))*2.-1.)*1.09;
+		float r=length(p);
+		float z=sqrt(max(0.,1.-dot(p,p)));
+		vec2 q=p*(7.1-2.4*z)+vec2(.18*clock,0.);
+		vec2 pitch=vec2(1.,1.73205);
+		vec2 a=mod(q,pitch)-pitch*.5;
+		vec2 b=mod(q+pitch*.5,pitch)-pitch*.5;
+		vec2 cell=abs(dot(a,a)<dot(b,b)?a:b);
+		float edge=max(cell.x,dot(cell,vec2(.5,.866025)));
+		float web=smoothstep(.465,.5,edge);
+		float band=exp(-17.*abs(p.y-.24*z+1.55-3.1*fract(.32*clock)));
+		float fresnel=pow(1.-z,2.);
+		float rim=exp(-abs(r-.995)*94.);
+		float highlight=pow(max(0.,dot(vec3(p,z),vec3(-.51,-.68,.526))),38.);
+		float opacity=.10+.43*fresnel+web*(.12+.22*r+.34*band)+.18*band+.52*rim+.42*highlight;
+		vec3 tint=mix(vec3(.18,.39,.94),ink.rgb,.26+.59*r+.22*band);
+		tint+=vec3(.54,.3,.2)*(rim+highlight+.28*web);
+		COLOR=vec4(tint,ink.a*min(1.,opacity)*(1.-smoothstep(1.,1.072,r)));
+	}else if(UV.x>=43.9){
+		// The ascending limb of the planet, backlit by the microwave array.
+		vec2 uv=UV-vec2(44.,0.);
+		vec2 p=uv*vec2(1.78,1.);
+		float h=length(p-vec2(1.54,4.35))-3.69;
+		float v=turbulence(p*4.+vec2(clock*.025,0.));
+		float mist=turbulence(p*vec2(5.,12.)-clock*.012+v);
+		vec3 sky=mix(vec3(.018,.017,.092),vec3(.24,.14,.40),uv.y+v*.31);
+		sky+=ink.rgb*mist*mist*.45;
+		vec2 grid=p*185.;
+		float seed=hash2(floor(grid));
+		float d=length(fract(grid)-.5);
+		sky+=vec3(.78,.83,1.)*step(.986,seed)*(1.-smoothstep(.01,.24,d))*(.64+.32*sin(clock*2.+seed*807.));
+		vec3 ground=mix(vec3(.015,.042,.135),vec3(.18,.25,.5),mist);
+		ground+=vec3(.94,.62,.34)*smoothstep(.56,.79,noise(p*vec2(140.,410.))*mist)*.65;
+		vec3 col=mix(ground,sky,smoothstep(-.005,.005,h));
+		col+=(ink.rgb*.48+vec3(.12,.19,.34))*exp(-abs(h)*12.)*(.36+mist);
+		col+=vec3(.65,.71,1.)*exp(-abs(h)*196.);
+		COLOR=vec4(col,1.);
+	}else if(UV.x>=41.9){
 		COLOR=vec4(lobby(UV-vec2(42.,0.),clock),1.);
 	}else if(UV.x>=39.9){
 		COLOR=vec4(deploy(UV-vec2(40.,0.),ink.rgb),ink.a);

@@ -67,7 +67,7 @@ func beams():
 	g.pos=Vector2(220,350)
 	g.mobs.clear()
 	for p in [Vector2(540,350),Vector2(815,350),Vector2(880,406),Vector2(114,350)]:
-		g.spawn_drone(p,p,"fan",1000,0,3)
+		g.spawn_drone(p,p,"fan",2000,0,3)
 	point(Vector2(1230,350))
 	g.timers.slip=.7
 	g.melee=true
@@ -78,13 +78,13 @@ func beams():
 	await process_frame
 	g.hold_time=-1
 	g.attack(true,.55)
-	var damage=1000-g.mobs[0].hp
+	var damage=2000-g.mobs[0].hp
 	check(g.shots.is_empty() and g.effects.filter(func(e):return e.kind=="ray").size()==1,"single ray, even with slip and anchor")
-	check(damage>0 and damage<625*g.Kit.GUN_DAMAGE[1] and g.mobs[0].hp==g.mobs[1].hp,"line pierces with reduced power")
-	check(g.mobs[2].hp==1000 and g.mobs[3].hp==1000,"off axis and behind")
+	check(damage==1416 and g.mobs[0].hp==g.mobs[1].hp,"line pierces with slip bonus")
+	check(g.mobs[2].hp==2000 and g.mobs[3].hp==2000,"off axis and behind")
 	point(g.mobs[2].p)
 	step(12)
-	check(1000-g.mobs[0].hp==damage and g.mobs[2].hp==1000,"no second tick or steering")
+	check(2000-g.mobs[0].hp==damage and g.mobs[2].hp==2000,"no second tick or steering")
 	for dodge in [true,false]:
 		g.launch()
 		g.mobs.clear()

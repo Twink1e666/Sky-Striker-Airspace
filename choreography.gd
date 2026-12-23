@@ -468,8 +468,15 @@ func draw_pilot(now):
 			for j in [3,2,1]:
 				pose_transform(pos-pose_basis.basis_xform_inv(dash_dir)*j*29,bank,Vector2.ONE*zoom)
 				draw_texture_rect_region(tex,dest,src,Color(c,0.34-j*0.08))
-		pose_transform(pos+drift,bank,Vector2(1.+breath*.009,1.-breath*.018)*zoom)
-		draw_texture_rect_region(tex,dest,src,tint)
+		var breathe=Vector2(1.+breath*.009,1.-breath*.018)
+		if tex==ACE_SHEET or row==1:
+			var gust=pose_basis.basis_xform_inv(tip_lag+(slipstream-tip_lag)*1.34).rotated(-bank)
+			var wind_transform=pose_basis*Transform2D(bank,breathe,0.,pos+drift)
+			var zone=BOOST_LOCKS[f] if row==1 else FLIGHT_LOCKS[cell]
+			wind_sprite(wind_transform,10+f if row==1 else cell,tex,src,pivot,zoom,tint,[zone],gust,14. if f==0 else 7.5)
+		else:
+			pose_transform(pos+drift,bank,breathe*zoom)
+			draw_texture_rect_region(tex,dest,src,tint)
 		pose_transform()
 	if swinging and not guard:
 		if f==3 and spinning:
@@ -632,6 +639,7 @@ func draw_stamp(target,at):
 
 func ordnance():
 	for m in mobs:
+		if m.get("wing",false) or m.get("module",false): continue
 		var c=Color("5899ff") if m.ally>0 else (GOLD if m.stun>0 else RED)
 		if arena!=Arena.LEGACY:
 			var role=m.role
@@ -670,6 +678,15 @@ func ordnance():
 				var charge=clampf(1.-m.fire/.76,0,1)
 				plasma(4,Vector2(-32,0),36+76*charge,32+40*charge,c)
 				ring(Vector2(-32,0),28-19*charge,WHITE,1.5)
+			if role!="pod" and not m.stun:
+				# Split vanes fold when ramming and spread to brace a shot.
+				var spread=6. if rushing else (27. if locked else 17.+4.*sin(t*5.+m.slot))
+				for side in [-1,1]:
+					var root=Vector2(8.,side*10.)
+					var tip=Vector2(36.,side*spread)
+					draw_line(root,tip,INK,5.,true)
+					draw_line(root,tip,c,2.,true)
+					plasma(2,tip+Vector2(11.*flare,0),28.*flare,6.,Color(c,.78))
 			if role=="sniper":
 				for side in [-1,1]:
 					ln(-54,side*6,-17,side*12,INK,6)
@@ -787,7 +804,7 @@ func ordnance():
 			reset_view()
 			for m in mobs:
 				if m.ally<=0 and m.hp>0: draw_stamp(m,m.p+Vector2(-39,-26))
-			if arena!=Arena.SWARM and boss_hp>0:
+			if boss_targetable() and boss_hp>0:
 				var corner=Vector2(-69,-66) if arena==Arena.ZEKE else Vector2(-105,-80)
 				if arena==Arena.AZALEA: corner=Vector2(-68,-85) if phase==1 else Vector2(-85,-115)
 				draw_stamp(boss_mark,boss+corner)
@@ -859,3 +876,61 @@ func ordnance():
 						part(11,Vector2.ZERO,78)
 			reset_view()
 
+
+# Bone weights live in atlas space. Only the loose ends move; the visor, grip
+# and attachment points keep their original coordinates through a pose change.
+const FLIGHT_LOCKS=[
+	Rect2(20,69,180,116),Rect2(548,107,130,92),Rect2(1153,126,99,68),
+	Rect2(121,621,130,81),Rect2(632,636,106,66),Rect2(1030,580,184,143)]
+const BOOST_LOCKS=[
+	Rect2(98,389,151,95),Rect2(433,431,129,61),Rect2(782,443,96,50),
+	Rect2(1141,436,81,47),Rect2(1465,432,85,50)]
+var wind_rigs={}
+var slipstream=Vector2.ZERO
+var tip_lag=Vector2.ZERO
+
+func begin(use_preview=false):
+	slipstream=Vector2.ZERO
+	tip_lag=Vector2.ZERO
+	super(use_preview)
+
+func simulate(dt):
+	var previous=pos
+	super(dt)
+	var velocity=((pos-previous)/maxf(.001,dt)).limit_length(1150.)
+	slipstream=slipstream.lerp(velocity,1.-exp(-dt*13.))
+	tip_lag=tip_lag.lerp(slipstream,1.-exp(-dt*6.))
+
+func bind_wind(tex,src,zones):
+	var rig={"uv":PackedVector2Array(),"tri":PackedInt32Array(),"points":PackedVector2Array(),"tips":[]}
+	var cols=ceili(src.size.x/16.)
+	var rows=ceili(src.size.y/16.)
+	for j in rows+1:
+		for i in cols+1:
+			var point=Vector2(i*src.size.x/cols,j*src.size.y/rows)
+			var px=point+src.position
+			var n=rig.points.size()
+			rig.uv.append(px/tex.get_size())
+			rig.points.append(point)
+			for zone in zones:
+				var d=(px-zone.get_center())*2./zone.size
+				if d.length_squared()<1.:
+					rig.tips.append(Vector3(n,1.-smoothstep(.12,1.,d.length()),d.x*1.91+d.y*.67))
+			if i<cols and j<rows:
+				var k=n+cols+1
+				rig.tri.append_array(PackedInt32Array([n,n+1,k,k,n+1,k+1]))
+	return rig
+
+func wind_sprite(wind_transform,key,tex,src,pin,zoom,tint,zones,air,amplitude):
+	if not wind_rigs.has(key): wind_rigs[key]=bind_wind(tex,src,zones)
+	var rig=wind_rigs[key]
+	var points=rig.points.duplicate()
+	var strength=clampf(air.length()/730.,0.,1.)
+	var lateral=clampf(-air.y/580.,-1.,1.)
+	for tip in rig.tips:
+		var wave=t*5.8-tip.z
+		var bend=sin(wave)*.53+sin(t*9.7-tip.z*1.65)*.24+lateral
+		points[int(tip.x)]+=Vector2(.23*cos(wave)-air.x*.00024,bend)*tip.y*amplitude*(.71+strength*.44)
+	draw_set_transform_matrix(wind_transform*Transform2D(0.,Vector2.ONE*zoom,0.,(src.position-pin)*zoom))
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),rig.tri,points,PackedColorArray([tint]),rig.uv,
+		PackedInt32Array(),PackedFloat32Array(),tex.get_rid())

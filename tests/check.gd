@@ -69,14 +69,14 @@ func run():
 				for x in range(0,region.get_width(),12):
 					if region.get_pixel(x,y).a>0.9: solid+=1
 			check(solid>100,"visible sprite in each atlas cell")
-	g.checkpoint=g.LESSONS.size() # Existing pilot, straight to the boss.
+	g.checkpoint=g.LESSONS.size()
 	var opening=g.kit.hand.duplicate()
 	key(KEY_J)
-	check(g.ignition>0 and g.screen=="ready","preview from title")
+	check(g.ignition==0 and g.screen=="ready","obsolete preview removed")
 	key(KEY_ENTER)
-	check(g.ignition==0 and g.kit.hand==opening,"skip preview without entering fight")
+	check(g.screen=="route" and g.kit.hand==opening,"select chapter without spending cards")
 	key(KEY_ENTER)
-	check(g.screen=="fight" and g.kit.hand==opening,"opening hand preview")
+	check(g.screen=="fight" and g.arena==g.Arena.SWARM,"campaign starts with drones")
 	key(KEY_CAPSLOCK)
 	check(g.close_combat(),"weapon toggle")
 	key(KEY_Q)
@@ -251,7 +251,7 @@ func run():
 	g.energy=0
 	g.timers.clear()
 	g.hurt(80)
-	check(g.hp==750 and k.form==0 and g.revived,"revive")
+	check(g.hp==1500 and k.form==0 and g.revived,"revive")
 	k.tick(4)
 	g.change_form(4)
 	g.timers.clear()

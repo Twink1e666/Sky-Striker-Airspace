@@ -99,13 +99,15 @@ func portrait(f,at,r):
 
 const LIME=Color("d3ff14")
 const MENU_ROWS=[Rect2(88,133,284,65),Rect2(88,214,284,40),Rect2(88,270,284,40),Rect2(88,326,284,40)]
-const AZ_TILE=Rect2(996,406,378,56)
-const HAMP_TILE=Rect2(996,548,378,56)
+const PROFILE=Rect2(34,16,455,87)
 const SORTIE=Rect2(996,623,378,131)
 const NEWS=Rect2(88,398,424,237)
 const MISSION=Rect2(88,657,424,98)
 const SIDE=Rect2(1311,19,85,75)
-const OPTIONS=[KEY_M,KEY_N,KEY_V,KEY_J]
+const DIFFICULTY_BUTTON=Rect2(927,20,371,74)
+const HARD_TINT=Color("ff956b")
+const EASY_TINT=Color("56f4cd")
+const OPTIONS=[KEY_M,KEY_N,KEY_V]
 var heading=SystemFont.new()
 var selected=0
 var drawer=false
@@ -123,7 +125,7 @@ func _input(event):
 		return
 	var key=event.keycode if event is InputEventKey and event.pressed and not event.echo else 0
 	var click=event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT
-	var p=get_local_mouse_position()
+	var p=event.position if event is InputEventMouse else get_local_mouse_position()
 	if preview_form:
 		if key in [KEY_N,KEY_M]:
 			super(event)
@@ -142,7 +144,6 @@ func _input(event):
 			for i in OPTIONS.size():
 				if Rect2(951,123+i*67,442,55).has_point(p): key=OPTIONS[i]
 		if key not in OPTIONS: return
-		if key==KEY_J: drawer=false
 		home_key(key)
 		return
 	if key in [KEY_TAB,KEY_ESCAPE] or (click and SIDE.has_point(p)):
@@ -152,10 +153,10 @@ func _input(event):
 	if key==KEY_F3 or (click and NEWS.has_point(event.position)):
 		twins.open()
 		return
-	if key==KEY_F2 or (click and AZ_TILE.has_point(event.position)):
+	if key==KEY_F2:
 		launch_azalea()
 		return
-	if checkpoint>=LESSONS.size() and (key==KEY_H or (click and HAMP_TILE.has_point(p))):
+	if checkpoint>=LESSONS.size() and key==KEY_H:
 		launch_hamp()
 		return
 	if key in [KEY_UP,KEY_DOWN]:
@@ -169,10 +170,8 @@ func _input(event):
 				return
 	if click:
 		if SORTIE.has_point(p): choose_home(0)
-		elif MISSION.has_point(p): choose_home(1)
-		else:
-			for i in 4:
-				if p.distance_to(Vector2(974+i*86,58))<38: preview_deploy(i+1)
+		elif MISSION.has_point(p): screen="records"
+		elif PROFILE.has_point(p): screen="build"
 		return
 	if key in MODES: preview_deploy(MODES.find(key)+1)
 	elif key in [KEY_ENTER,KEY_KP_ENTER]: choose_home(selected)
@@ -226,6 +225,28 @@ func arrow(x,y,d,c=WHITE):
 	ln(x-d*7,y-9,x+d*3,y,c,3)
 	ln(x+d*3,y,x-d*7,y+9,c,3)
 
+func lobby_route(): return ["01","迎击入侵"]
+func lobby_score(): return ""
+func ace_world(): pass
+func ace_hud(): pass
+
+func draw_difficulty(p):
+	var hot=DIFFICULTY_BUTTON.has_point(p) and not drawer
+	var c=EASY_TINT if easy_mode else HARD_TINT
+	panel(933,24,361,66,Color("142b49") if hot else Color("060f20"),c)
+	poly([933,34,943,24,1023,24,1000,90,933,90],Color(c,.13))
+	for j in 3:
+		var x=947.+j*15.
+		var y=54.-j*7.
+		poly([x,y,x+10,y,x+4,71,x-6,71],c if not easy_mode or j==0 else Color(c,.23))
+	label(1030,53,"选择难度",17,WHITE)
+	headline(1030,74,"DIFFICULTY",12,ICE)
+	headline(1144,70,"EASY" if easy_mode else "HARD",32,c)
+	for j in 2:
+		var x=1260+j*11
+		arrow(x,58,1,c if hot else Color(c,.5+.42*j))
+	if hot: ln(939,89,1284,89,c,2.)
+
 func title_screen():
 	if preview_form:
 		deploy_intro()
@@ -233,7 +254,7 @@ func title_screen():
 	backdrop(FORMS_ART[0],42,WHITE)
 	var p=get_local_mouse_position()
 	var cleared=checkpoint>=LESSONS.size()
-	var owned=unlocked(checkpoint).size()
+	var current_route=lobby_route()
 	for i in 106:
 		var at=Vector2(fposmod(i*627.13+real_t*(4+i%5),1440),fposmod(i*174.1-real_t*(13+i%17),810))
 		var k=.55+.37*sin(real_t*2+i)
@@ -243,23 +264,20 @@ func title_screen():
 		var x=63+j*34
 		ln(0,x,x,0,Color("bac9ef77"))
 		ln(1440,810-x,1440-x,810,Color("bac9ef77"))
-	# Pilot identity and quick access to each armor recording.
+	# Deck profile and shared story / boss difficulty.
 	panel(72,25,416,72,Color("00040ae8"),Color("93a9b5"))
 	poly([85,26,343,26,331,59,85,59],Color("ccd3ea44"))
-	badge(0,Vector2(81,61),44,Color("ce92ff"))
+	badge(0,Vector2(81,61),44,LIME if PROFILE.has_point(p) else Color("ce92ff"))
 	label(143,51,"闪刀姬  /  空域",21)
-	headline(143,84,"SKY STRIKER",18,ICE)
+	label(143,84,"卡组整备   /   B",16,LIME if PROFILE.has_point(p) else ICE)
 	headline(364,69,"%02d / 12"%checkpoint,23,LIME)
 	bar(363,78,95,4,checkpoint/12.,LIME)
 	panel(919,16,477,82,Color("020510c6"))
-	for i in 4:
-		var q=Vector2(974+i*86,54)
-		badge(i+1,q,33 if p.distance_to(q)<38 else 28,Color(Kit.TINT[i+1]))
-		mid(q.x,91,str(i+1)+"  "+Kit.FORMS[i+1],13,WHITE,82)
+	draw_difficulty(p)
 	var icon=LIME if SIDE.has_point(p) else WHITE
 	for i in 3: box(1337,36+i*11,33,4,icon)
 	mid(1354,87,"菜单",15,icon,80)
-	var hints=["迎击入侵" if cleared else "继续训练","卡组整备" if cleared else "魔法档案","重温训练","换装预览"]
+	var hints=["主线游戏","训练场","BOSS 挑战","肉鸽模式"]
 	for i in 4:
 		var r=MENU_ROWS[i]
 		var active=selected==i
@@ -271,30 +289,26 @@ func title_screen():
 			arrow(354,y,1,Color.BLACK)
 		else: box(89,r.position.y+6,3,r.size.y-12,LIME)
 		var c=Color.BLACK if active else WHITE
-		headline(103,y+(19 if i==0 else 11),["DUEL","DECK","SOLO","LINK"][i],55 if i==0 else 32,c)
-		label(248,y+7,hints[i],17,c)
-		if active:
-			var tip=["ENTER  出击","B  查看","T  从头开始","1 – 4  预览"][i]
+		headline(103,y+(19 if i==0 else 11),["DUEL","LAB","BOSS","ROGUE"][i],55 if i==0 else 32,c)
+		label(246,y+7,hints[i],17,c)
+		if i==3: label(393,y+7,"未完成",16,DIM)
+		if active and i!=3:
+			var tip=["ENTER   章节" if cleared else "ENTER   训练","F1   自由训练","F2   选择对手"][i]
 			label(393,y+7,tip,17,ICE)
 	twins.promo(NEWS.has_point(p) and not drawer)
-	panel(88,657,424,98,Color("221155ef"),Color("a99bff"))
-	headline(107,693,"MISSION",26)
-	label(107,729,"解锁闪刀魔法    %02d / 13"%owned,18,ICE)
-	for j in 3:
-		draw_set_transform(Vector2(378+j*39,706),-.22+.22*j)
-		box(-26,-36,52,72,Color("57c5c4"))
-		paint_art([1,3,0][j],Vector2(0,-4),46)
+	var tint=LIME if MISSION.has_point(p) else Color("baaeff")
+	panel(88,657,424,98,Color("2d2260fa"),tint)
+	headline(108,693,"RECORDS",25,tint)
+	label(109,731,"成就与统计",19,WHITE)
+	label(232,731,lobby_score(),18,tint)
+	for i in 3:
+		var q=Vector2(382+36*i,704)
+		var c=[ICE,GOLD,MINT][i]
+		draw_set_transform(q,PI*.25)
+		draw_rect(Rect2(-16,-16,32,32),Color("161733"))
+		draw_rect(Rect2(-16,-16,32,32),c,false,2,true)
+		box(-6,-6,12,12,c)
 	reset_view()
-	panel(996,406,378,56,Color("432858") if AZ_TILE.has_point(p) else PANEL,AZ_VIOLET)
-	headline(1020,442,"F2   /   AZALEA",21,AZ_VIOLET)
-	label(1206,442,"阿泽莉亚",19,WHITE)
-	arrow(1335,434,1,AZ_VIOLET)
-	if cleared:
-		var active=HAMP_TILE.has_point(p)
-		panel(996,548,378,56,Color("471d37") if active else PANEL,RED)
-		headline(1020,584,"H   /   H.A.M.P.",21,RED)
-		label(1206,584,"挑战汉普",19,WHITE)
-		arrow(1335,576,1,RED)
 	# Chamfered launch tile with a layered chevron motif.
 	for j in range(7,0,-1):
 		panel(996-j*2,623-j*2,378+j*4,131+j*4,Color(LIME,.038+.017*sin(real_t*3)))
@@ -303,8 +317,8 @@ func title_screen():
 	for j in 5:
 		var x=1286+j*18
 		poly([x,631,x+9,631,x-35,689,x+9,747,x,747,x-44,689],Color("0b504f"))
-	label(1022,662,"主线  /  第一战" if cleared else "飞行训练    /    %02d"%(checkpoint+1),20,LIME)
-	label(1020,711,"迎击入侵" if cleared else LESSONS[checkpoint][0],32)
+	label(1022,662,"主线  /  "+current_route[0] if cleared else "飞行训练    /    %02d"%(checkpoint+1),20,LIME)
+	label(1020,711,current_route[1] if cleared else LESSONS[checkpoint][0],32)
 	headline(1024,737,"ENTER   /   LAUNCH",15,ICE)
 	arrow(1334,688,1,LIME)
 	if slide>0: settings_drawer()
@@ -322,12 +336,12 @@ func settings_drawer():
 		var hot=Rect2(x+37,y,442,55).has_point(get_local_mouse_position())
 		box(37,y,442,55,Color("2d5665") if hot else Color("183345"))
 		box(37,y,4,55,LIME)
-		label(58,y+35,["M     全部声音","N     背景音乐","V     首次换装特写","J      烈火再燃预览"][i],19)
+		label(58,y+35,["M     全部声音","N     背景音乐","V     首次换装特写"][i],19)
 		if i<3: label(403,y+35,"开" if [not audio.muted,not audio.music_off,show_intros][i] else "关",18,LIME)
 		arrow(458,y+27,1,ICE)
-	label(37,447,"战斗操作",22)
+	label(37,377,"战斗操作",22)
 	for i in 6:
-		label(41,494+i*46,["鼠标瞄准    /    零衣每斩发射红色刀波","近战左左右    瞬发重斩    /    左右左    回旋斩","E    前 0.5 秒全挡，雫空衰减更慢","空格    闪避 1.5 秒，飒天 0.9 秒","Q    打开轮盘后按 1 – 4 换装，0 解甲","1 2 3    手牌      4    机载技      G    回收"][i],17,ICE)
+		label(41,424+i*46,["鼠标瞄准    /    零衣每斩发射红色刀波","近战左左右    瞬发重斩    /    左右左    回旋斩","E    前 0.5 秒全挡，雫空衰减更慢","空格    闪避 1.5 秒，飒天 0.9 秒","Q    打开轮盘后按 1 – 4 换装，0 解甲","1 2 3    手牌      4    机载技      G    回收"][i],17,ICE)
 	reset_view()
 
 func _process(delta):
@@ -361,6 +375,7 @@ func _draw():
 		return
 	if lesson>=0: range_world()
 	elif arena==Arena.AZALEA: az_world()
+	elif arena==Arena.ACE: ace_world()
 	elif arena==Arena.ZEKE: zeke_world()
 	elif arena in [Arena.LEGACY,Arena.HAMP]:
 		heavy_unit(now)
@@ -450,7 +465,7 @@ func deploy_intro():
 const ADVISORS=[preload("res://art/story/ciela.png"),preload("res://art/story/akas.png"),preload("res://art/story/himmel.png")]
 const ADVISOR_FRAMES=[Rect2(351,0,524,370),Rect2(327,8,548,387),Rect2(393,0,474,335)]
 const ZEKE_ART=preload("res://art/story/zeke.png")
-const ROZE_ART=preload("res://art/story/roze.png")
+const ROZE_ART=preload("res://art/story/duel.png")
 const RESCUE_ART=preload("res://art/story/rescue.png")
 
 const COMMS_COLORS=[Color("64deff"),Color("ed9aff"),MINT]
@@ -530,7 +545,7 @@ func arrival_scene():
 	headline(43,565,"Z E K E    /    01",34,pink)
 	label(41,653,"闪刀姬 － 泽克",65,ivory)
 	label(48,775,"零衣",23,pink)
-	label(142,775,"那个女孩……和我一样，也在驾驶闪刀？",23,ivory)
+	label(142,775,"是露世！她被锁在泽克里面了。",23,ivory)
 	plasma(4,Vector2(713,144),860,95,Color(pink,a*.75))
 
 func rescue_scene():
@@ -904,7 +919,7 @@ func status_icons():
 func hud():
 	var tint=Color(Kit.TINT[kit.form])
 	var lower=screen=="fight" and pos.x<614 and pos.y<267
-	if arena in [Arena.ZEKE,Arena.AZALEA] and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
+	if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
 	if lower: draw_set_transform(Vector2(0,486))
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
@@ -970,6 +985,9 @@ func hud():
 		mid(tag.x,tag.y+4,"硬直" if cd("stun") else (weapon if guarding else weapon+("  ◆" if not cd("dash_cd") else "  ◇")),13,tint)
 	front_hud()
 	if arena==Arena.SWARM: return
+	if arena==Arena.ACE:
+		ace_hud()
+		return
 	var az=arena==Arena.AZALEA
 	var max_health=ZEKE_HP if arena==Arena.ZEKE else BOSS_HP
 	if az: max_health=AZ_HP if phase==1 else TEMPERANCE_HP
@@ -1145,7 +1163,7 @@ func guide():
 	label(198,628,"异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
 	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
-	label(198,681,"致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣半血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
+	label(198,681,"致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
 	if arena==Arena.AZALEA:
 		label(198,718,"30% 换装    ·    镰刃内圈安全    ·    绕后破盾    ·    干扰波可打断双瞳齐射",17,AZ_VIOLET)
 	else: label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
@@ -1190,7 +1208,7 @@ func training_result():
 	if not last: mid(720,553,"下一课    /    "+LESSONS[lesson+1][0],18,ICE,660)
 	else: mid(720,553,"三贤者   /   零衣，敌机越过边界了。我们等你回来。",18,ICE,660)
 	panel(521,587,398,65,MINT)
-	mid(720,628,"ENTER    迎击入侵" if last else "ENTER    继续训练",22,INK,388)
+	mid(720,628,"ENTER    选择章节" if last else "ENTER    继续训练",22,INK,388)
 	var back="B  调整卡组       Esc  返回整备" if last else "Esc  返回整备    ·    进度已保存"
 	mid(720,692,"进度写入失败，请在本次游戏内继续" if progress_error else back,16,RED if progress_error else DIM,600)
 

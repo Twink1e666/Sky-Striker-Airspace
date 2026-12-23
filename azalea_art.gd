@@ -25,8 +25,12 @@ func az_pilot(root,pose,helm,tint):
 	var region=Rect2(512*pose+2,512*int(helm)+2,508,508)
 	var factor=[.35,.38,.35][pose]
 	var pivot=AZ_PIVOTS[pose]+Vector2(0,512*int(helm))
+	var coil=[Rect2(239,-5,188,166),Rect2(678,63,207,94),Rect2(1279,8,203,164)][pose]
+	var ribbons=[Rect2(296,240,159,166),Rect2(790,217,172,117),Rect2(1340,236,175,148)][pose]
+	coil.position.y+=512*int(helm)
+	ribbons.position.y+=512*int(helm)
+	wind_sprite(root,20+pose+int(helm)*3,AZ_CELS,region,pivot,factor,tint,[coil,ribbons],Vector2(-680.,120.) if pose else Vector2.ZERO,22.)
 	draw_set_transform_matrix(root)
-	draw_texture_rect_region(AZ_CELS,Rect2((region.position-pivot)*factor,region.size*factor),region,tint)
 	return (AZ_GRIPS[pose]-AZ_PIVOTS[pose])*factor
 
 # Two-link arms pivot at the pod and elbow. The grip remains fixed to the blade.

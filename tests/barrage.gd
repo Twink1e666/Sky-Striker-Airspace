@@ -63,13 +63,13 @@ func run():
 	g.kit.hand=[8,7,1]
 	g.cast(0)
 	g.cast(1)
-	expect(g.hp==950,"consecutive spell heals")
+	expect(g.hp==1100,"consecutive spell heals")
 	g.cast(3)
 	g.cast(3)
-	expect(g.hp==1025,"one mount heal despite repeated input")
+	expect(g.hp==1250,"one mount heal despite repeated input")
 	g.timers.tether=1
 	g.cast(3)
-	expect(g.hp==1025,"tether is not a second cast")
+	expect(g.hp==1250,"tether is not a second cast")
 	g.hp=1490
 	g.cast(2)
 	expect(g.hp==1500,"health cap")

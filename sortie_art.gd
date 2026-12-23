@@ -1,0 +1,457 @@
+extends "res://campaign.gd"
+
+const VISOR=preload("res://art/story/visor.png")
+const JADE_SHEET=preload("res://art/story/jade.png")
+const ENGINE=preload("res://art/story/eclipse.png")
+const CAM_ART=preload("res://art/story/camellia.png")
+const SPEC_ART=preload("res://art/story/spectra.png")
+const ALLIES=preload("res://art/story/together.png")
+# Neither sheet is a uniform grid. Bind each pose at the breastplate.
+const RED_CELS=[Rect2(0,0,500,510),Rect2(636,0,323,511),Rect2(961,46,575,408),
+	Rect2(76,516,401,508),Rect2(509,515,528,509),Rect2(1070,517,458,480)]
+const RED_PINS=[Vector2(295,198),Vector2(765,217),Vector2(1310,235),Vector2(317,790),Vector2(760,711),Vector2(1306,712)]
+const GREEN_CELS=[Rect2(0,0,463,499),Rect2(520,0,397,497),Rect2(926,59,610,371),
+	Rect2(28,559,462,448),Rect2(526,500,489,524),Rect2(1067,526,399,430)]
+const GREEN_PINS=[Vector2(337,184),Vector2(795,198),Vector2(1341,214),Vector2(343,701),Vector2(755,664),Vector2(1362,667)]
+const CORE_RECT=Rect2(2,2,968,1019)
+const CORONA=Rect2(986,1,534,529)
+const WING_BLADE=Rect2(986,534,547,224)
+const RAIL=Rect2(910,777,623,185)
+const MANEUVERS={"刺突":"赤线突刺","追刃":"回身追刃","残光":"残光三连","红莲":"红莲散射","逆袈裟":"逆袈裟","断空":"断空重斩",
+	"碧落":"碧落雷种","折光":"折光棱阵","翠羽":"翠羽轮舞","合击":"双刃合击","紫电":"紫电贯地","绞轮":"绞轮",
+	"森罗":"森罗连华","剑雨":"翠刃剑雨","断月":"断月","回锋":"回锋","幽狱":"幽狱绞杀",
+	"贯星":"贯星突袭","围猎":"星核围猎","扇扫":"七重扇扫","裂界":"裂界封锁",
+	"棱光炮":"歼星棱光炮","日冕":"日冕风暴","星轨":"交错星轨","双极":"双极齐射","天坠":"卫星天坠"}
+
+const SILVER_TAILS=[Rect2(325,22,192,222),Rect2(807,85,169,214),Rect2(1310,56,228,136),
+	Rect2(282,511,206,192),Rect2(799,526,215,215),Rect2(1325,510,195,179)]
+const JADE_TIES=[[Rect2(162,275,109,130),Rect2(388,252,73,115)],
+	[Rect2(625,226,92,109),Rect2(858,259,65,111)],[Rect2(1448,188,85,80)],
+	[Rect2(166,737,114,85),Rect2(426,700,61,104)],[Rect2(577,717,91,109),Rect2(754,771,92,97)],
+	[Rect2(1270,760,105,153)]]
+
+func ace_sprite(id,at,axis,frame,lean,tint,velocity=Vector2.ZERO):
+	if id==Stage.AZALEA:
+		var pose=1 if frame in [1,5] else (2 if frame in [2,3] else 0)
+		az_figure(at,axis,pose,lean,[-.42,-1.,0.,.9,.4,-.8][frame],0.,0.,float(frame==2),tint,tint.a<.6)
+		return
+	var red=id==Stage.ROZE
+	var rect=(RED_CELS if red else GREEN_CELS)[frame]
+	var pin=(RED_PINS if red else GREEN_PINS)[frame]
+	var size=.353 if red else .40
+	var flip=1 if axis.x<=0 else -1
+	var angle=clampf(atan2(-axis.y,absf(axis.x)),-1.22,1.22)
+	var root=Transform2D((lean+angle*([.13,.28,1.,.53,.74,.14][frame]))*flip,Vector2(flip,1),0.,at)
+	var zones=[SILVER_TAILS[frame]] if red else JADE_TIES[frame]
+	wind_sprite(root,(30 if red else 40)+frame,VISOR if red else JADE_SHEET,rect,pin,size,tint,zones,root.basis_xform_inv(velocity),25. if red else 17.)
+	reset_view()
+
+func paint_pilot(a):
+	var hue=TONES[a.id]
+	var k=1.-a.left/a.span
+	var angle=a.axis.angle()
+	var frame=0
+	var lean=.045*sin(t*3.4)
+	var tint=WHITE
+	var p=a.p+Vector2(0,4.*sin(t*4.1+a.id))
+	if a.fury:
+		plasma(4,p,223,256,Color(hue,.39+.1*sin(13.*t)))
+		for i in 3:
+			var start=i*TAU/3.+t*3.5
+			ring(p,78.+4*sin(t*6.),Color(hue,.75),2.4,start,start+.81)
+			var tip=p+Vector2.from_angle(start)*78
+			plasma(4,tip,45,36,hue)
+	if a.state=="wind":
+		if a.move in ["刺突","追刃","合击","逆袈裟","断月","回锋"]:
+			draw_line(a.p,a.end,Color(hue,.1+.07*k),108)
+			draw_dashed_line(a.p,a.end,Color(hue,.85),2,12.)
+			for side in [-1,1]:
+				var offset=a.axis.orthogonal()*(54.+29.*(1.-k))*side
+				draw_line(a.p+offset,a.end+offset,Color(hue,.43),1.6)
+			frame=1 if a.move!="追刃" else 5
+			lean=-.26*k
+			p-=a.axis*15.*sin(k*PI)
+		elif a.move=="断空":
+			frame=1
+			ring(a.p,242,Color(hue,.72),2,angle-1.52,angle+1.52)
+			az_edge(a.p,238,angle-1.52,angle-1.52+3.04*k,hue,.85)
+			lean=.24*k
+		else:
+			frame=4
+			lean=-.16*k
+		plasma(4,p,214,196,Color(hue,.28+.19*sin(k*PI)))
+	elif a.state=="rush":
+		frame=2
+		lean=-.05
+		draw_line(a.origin,a.p,Color(hue,.5),8.,true)
+		az_edge(a.p,90,angle-1.8,angle+.74,hue,.85)
+	elif a.state=="strike":
+		frame=3 if a.move in ["刺突","合击","追刃","逆袈裟","断空","断月","回锋"] else 4
+		if frame==3:
+			lean=.07+.23*sin(PI*k)
+			az_edge(a.p,232 if a.move=="断空" else 132,angle-1.62,angle+1.66*minf(1.,k*2.7),hue,1.-k)
+	elif a.state=="volley":
+		frame=4
+		lean=.09*cos(k*TAU*4.)
+	elif a.state=="recover":
+		frame=5 if k<.72 else 0
+		lean=.24*(1.-k)
+		p-=a.axis*14*sin(PI*k)
+	if (a==pilot and cd("broken")) or a.stun:
+		frame=5
+		lean=-.47
+		tint=Color("c8bada")
+	if (a==pilot and cd("flash")) or a.flash>0: tint=Color(1.85,1.62,1.8)
+	if a.move in ["剑雨","森罗","幽狱"] and a.state in ["wind","volley"]:
+		var scale_k=k if a.state=="wind" else 1.-k
+		for j in 5:
+			var rad=t*2.8+j*TAU/5.
+			var node=p+Vector2.from_angle(rad)*(33+51*scale_k)
+			plasma(4,node,63,49,hue)
+			ring(node,7.,Color(WHITE,.92),1.6)
+	ace_sprite(a.id,p,a.axis,frame,lean,tint,a.drift)
+	if frame==4:
+		var hand=p+a.axis*68.+Vector2(0,-12)
+		plasma(4,hand,108,72,Color(hue,.92))
+		ring(hand,12+6*cos(14*t),Color(hue,.87),1.7)
+
+func engine_part(rect,anchor,at,rot,factor,tint=WHITE,face=1.):
+	draw_set_transform(at,rot,Vector2(face,1.))
+	draw_texture_rect_region(ENGINE,Rect2((rect.position-anchor)*factor,rect.size*factor),rect,tint)
+	reset_view()
+
+func spectra_world():
+	var death=1.-finale/2.85 if screen=="win" else 0.
+	var intro=gate_time/gate_length if phase==1 and gate_time>0 else 0.
+	var now=t+gate_length-gate_time+death*3.
+	var k=1.-pilot.left/pilot.span
+	var charge=k if pilot.state=="wind" else (.9*(1.-k) if pilot.state=="volley" else 0.)
+	var center=boss+Vector2(525*smoothstep(.33,1.,intro),death*death*260.)
+	var core=TONES[6]
+	var tint=Color(1.7,1.3,1.5) if cd("flash") else WHITE
+	tint.a=1.-smoothstep(.42,.84,death)
+	plasma(4,center,1090,883,Color(core,(.35+charge*.27)*tint.a))
+	if not death and not intro:
+		thrust_wake(center,engine_velocity,core,104.,1.)
+		if pilot.state=="wind" and pilot.move=="贯星":
+			var normal=center.direction_to(pilot.end).orthogonal()
+			draw_line(center,pilot.end,Color(core,.18),178.)
+			for side in [-1,1]:
+				var offset=normal*89.*side
+				draw_line(center+offset,pilot.end+offset,Color(core,.88),2.8,true)
+			draw_dashed_line(center,pilot.end,WHITE,2.,19.)
+			ring(pilot.end,89.,core,2.)
+			ring(pilot.end,89.*(1.-k),WHITE,2.)
+	var yaw=cos(engine_turn*PI/.24)
+	var face=engine_facing*signf(yaw)
+	var turn=sin(engine_turn*PI/.24)
+	var spindle=center+Vector2(107.*yaw*engine_facing,-28.)
+	if turn>0: plasma(4,center,570,346,Color(core,.8*turn))
+	var spin=now*.24+sin(now*1.4)*.21+death*2.9
+	for j in 3:
+		var radius=258+24*j+16*sin(now*1.7+j)
+		for s in 5:
+			var begin_angle=TAU*s/5.+spin*(j-1.47)
+			ring(spindle,radius,Color(core,(.35+.14*j)*tint.a),2. if j else 4.,begin_angle,begin_angle+.89)
+	engine_part(CORONA,Vector2(1247,267),spindle,spin,1.21+.19*charge+.7*intro+death-.14*turn,tint)
+	# Satellite fins rotate behind and in front of the body on separate depth passes.
+	for layer in 2:
+		if layer==1:
+			var roll=.032*sin(now*1.84)-charge*.07+death*.54-clampf(engine_velocity.y/2680.,-.25,.25)
+			# The atlas rail extends into the otherwise empty lower right of the hull cell.
+			var pivot=Vector2(372,508)
+			roll*=face
+			var profile=face*(1.-.38*turn)
+			engine_part(Rect2(CORE_RECT.position,Vector2(968,760)),pivot,center,roll,.536,tint,profile)
+			engine_part(Rect2(2,762,856,259),pivot,center,roll,.536,tint,profile)
+			ring(center,46+7.*charge,Color(core,.65*tint.a),2.3)
+			plasma(4,center,247+charge*230,110+charge*260,Color(core,tint.a))
+			plasma(4,center,136+226*charge,30.+42*charge,Color(WHITE,tint.a))
+		for j in 6:
+			if j<phase+1 and gate_time<=0.: continue
+			var theta=now*.57+j*TAU/6.
+			if int(cos(theta)>0)!=layer: continue
+			var side=-1 if j%2 else 1
+			var orbit=fin_socket(j,now)
+			orbit.x*=yaw
+			var deploy=Vector2((-65-48*(j%3))*face,side*(123+55*(j%3)))
+			if pilot.move=="贯星": deploy=pilot.axis*82.+pilot.axis.orthogonal()*(side*(80.+33.*(j%3)))
+			if pilot.move=="扇扫": deploy=pilot.axis.rotated((j-3)*.216)*186.
+			var offset=orbit.lerp(deploy,charge*.9)
+			var point=center+offset*(1.+intro*3.+death*2.2)
+			var rot=-.23+.6*sin(theta)+.15*cos(now*3+j)
+			if pilot.move in ["棱光炮","贯星","扇扫"]:
+				rot=lerp_angle(rot,deploy.angle()+PI if pilot.move=="扇扫" else pilot.axis.angle()+PI,charge)
+			var gun=j%2==0
+			var rect=RAIL if gun else WING_BLADE
+			engine_part(rect,rect.get_center(),point,rot,.245+.047*cos(theta),tint)
+			plasma(4,point+Vector2(63,0).rotated(rot),79,39,Color(core,tint.a*(.36+charge*.54)))
+	if death>0:
+		# Both pilots break the uplink on crossing trajectories before the reactor bursts.
+		var point=boss+Vector2(29,0)
+		for side in [-1,1]:
+			var start=Vector2(0,401+side*346.)
+			var axis=start.direction_to(point)
+			var pass_progress=smoothstep(.02 if side==1 else .11,.35 if side==1 else .44,death)
+			var tail=start.lerp(point,clampf(pass_progress*1.44-.7,0.,1.))
+			var tip=start.lerp(point,pass_progress*1.33)
+			var fade=1.-smoothstep(.32,.55,death)
+			var tint_blade=TONES[0] if side==1 else MINT
+			if pass_progress>0 and fade>0:
+				draw_line(tail,tip,Color(tint_blade,.39*fade),22,true)
+				draw_line(tail,tip,Color(WHITE,fade),4,true)
+				plasma(4,tip,245,70,Color(tint_blade,fade))
+				if side==1: ace_sprite(Stage.ROZE,tip,axis,2,0.,Color(WHITE,fade))
+		for i in 28:
+			var f=clampf((death-i*.018)*2.5,0.,1.)
+			if f<=0 or f>=1: continue
+			var at=center+Vector2.from_angle(i*2.4)*(95+(i%5)*42)*f
+			plasma(5,at,245*f,245*f,Color(core,1.-f))
+			plasma(4,at,423,87,Color(GOLD,1.-f))
+		plasma(4,center,2280,1240,Color(WHITE,pow(sin(PI*death),4.)))
+
+func ally_pass(k):
+	var at=Vector2(1430.-k*1140.,181.+sin(PI*k)*220.)
+	ace_sprite(Stage.ROZE,at,Vector2.LEFT,2,-.22,WHITE)
+	plasma(4,at+Vector2(99,-17),435,49,Color(TONES[0],.8))
+
+func draw_hazard(h):
+	var c=h.hue
+	var live=h.wait<=0
+	var k=1.-h.wait/h.delay
+	if h.kind=="aid":
+		if h.wait<.6 and not live: draw_dashed_line(h.from,h.to,MINT,2.,13.)
+		return
+	if h.kind=="seed":
+		disc(h.from,h.r,Color(c,.17))
+		ring(h.from,h.r,Color(c,.76),2.)
+		ring(h.from,h.r*(1.-k),WHITE,2.5)
+		plasma(4,h.from,152,138,c)
+		return
+	var axis=h.from.direction_to(h.to)
+	var normal=axis.orthogonal()
+	if not live:
+		draw_line(h.from,h.to,Color(c,.16+.20*k),h.r*2)
+		for side in [-1,1]:
+			var shift=normal*side*h.r
+			draw_line(h.from+shift,h.to+shift,Color(c,.73),1.7)
+		draw_dashed_line(h.from,h.to,Color(WHITE,.68),1.+2.*k,14.)
+		plasma(4,h.from,71+83*k,67+71*k,Color(c,.93))
+	else:
+		var fade=minf(1.,h.life*9.)
+		draw_line(h.from,h.to,Color(c,fade*.36),h.r*2.45)
+		draw_line(h.from,h.to,Color(c,fade),h.r*2.)
+		draw_line(h.from,h.to,Color(WHITE,fade*.92),h.r*1.12)
+		draw_set_transform(h.from,axis.angle())
+		var distance=h.from.distance_to(h.to)
+		plasma(2,Vector2(distance*.5,0),distance,maxf(52,h.r*3.),Color(c,.86*fade))
+		reset_view()
+
+func landscape(now):
+	if run_kind and chapter==Stage.SPECTRA and screen in ["fight","pause","lose","win"]:
+		backdrop(SPEC_ART,44,Color("c733ac") if phase<3 else Color("ff4935"))
+		return
+	super(now)
+	if not run_kind: return
+	var dye=["091a3b00","68204136","64251b44","250d4b7e","04333273","180b397d"]
+	if chapter<dye.size(): box(-15,-15,1470,840,Color(dye[chapter]))
+	if chapter>=Stage.AZALEA:
+		# Distant navigation lights descend past the launch shaft.
+		for j in 22:
+			var x=29+fposmod(j*383.,1410.)
+			var y=fposmod(43.+now*(24.+j%4*18.)+j*161.,945.)-100.
+			box(x,y,1,46+11*(j%4),Color(TONES[chapter],.19))
+			plasma(4,Vector2(x,y),19,47,Color(TONES[chapter],.46))
+
+func ace_world():
+	if chapter==Stage.SPECTRA:
+		spectra_world()
+		if screen!="win" and gate_time<=0: draw_seals()
+		if assist>0: ally_pass(1.-assist)
+	elif screen=="win":
+		var k=1.-finale/1.24
+		var away=Vector2(1 if boss.x>720 else -1,-.66).normalized()
+		var at=boss+away*k*k*1160
+		ace_sprite(pilot.id,at,away,5 if k<.27 else 2,-.12,Color(WHITE,1.-smoothstep(.45,.93,k)))
+		plasma(4,at,221,71,Color(TONES[pilot.id],1.-k))
+		return
+	else:
+		for e in echoes: ace_sprite(e.id,e.p,e.axis,2,0.,Color(TONES[e.id],e.life*2.))
+		if partner:
+			var synced=pilot.move=="合击" and pilot.state=="wind"
+			draw_dashed_line(pilot.p,partner.p,Color(WHITE,.63 if synced else .15),2.,10.)
+			paint_pilot(partner)
+		paint_pilot(pilot)
+	if screen!="win":
+		for order in arrivals:
+			var side=1 if order.p.x<720 else -1
+			for i in 3:
+				arrow(order.p.x+side*(10+i*14),order.p.y,side,Color(GOLD,.73+.25*sin(t*13.-i)))
+		for h in hazards: draw_hazard(h)
+		if pilot.move=="天坠" and pilot.state=="wind":
+			for i in 8:
+				var x=86+i*179
+				if hazards.any(func(h): return h.from.x==x): continue
+				for y in [228,656]:
+					draw_line(Vector2(x-56,y),Vector2(x+56,y),MINT,2.)
+					arrow(x-69,y,1,MINT)
+					arrow(x+69,y,-1,MINT)
+
+func zeke_world():
+	if enraged and screen!="win":
+		box(0,0,1440,810,Color("4509283b"))
+		for j in 3:
+			var r=152+fposmod(t*43.+j*29,87)
+			var angle=t*2.+j*TAU/3.
+			ring(boss,r,Color("ff2d6d",.55*(239.-r)/87.),3.,angle,angle+1.5)
+	super()
+	if enraged and screen!="win": plasma(4,boss,263,47,Color("ff3059",.61+.27*sin(t*9.)))
+
+func hud():
+	super()
+	if run_kind and arena==Arena.ZEKE and phase==1:
+		var gate=166+1108*.6
+		box(gate-2,766,4,16,WHITE)
+		poly([gate-5,762,gate+5,762,gate,767],GOLD)
+
+func front_hud():
+	if not run_kind or arena!=Arena.SWARM:
+		super()
+		return
+	panel(320,734,800,53,PANEL,TONES[chapter])
+	if cd("radio")>0:
+		mid(720,768,radio_line,18,ICE,775)
+		box(333,782,769*cd("radio")/4.,2,TONES[chapter])
+		return
+	label(341,769,"道中   %02d / %02d     "%[wave_index+1,SECTORS[chapter].size()]+SECTORS[chapter][wave_index],18)
+	for j in SECTORS[chapter].size():
+		var w=280./SECTORS[chapter].size()
+		var k=1. if j<wave_index else (1.-float(wave_alive)/wave_size if j==wave_index else 0.)
+		bar(665+w*j,758,w-5,8,k,TONES[chapter])
+	label(975,769,"敌机   × %02d"%wave_alive,17,ICE)
+
+func ace_bar(x,w,a,ratio):
+	var tint=TONES[a.id]
+	panel(x,729,w,63,PANEL,tint)
+	label(x+17,756,"终极闪术兵器 · 斯佩克特拉" if a.id==Stage.SPECTRA else TARGETS[a.id],19)
+	if core_seals:
+		label(x+285,756,"需要先击毁斯佩克特拉能量无人机才能解开护盾造成伤害",17,SEAL_TINT)
+		label(x+756,756,"剩余 ×%d"%core_seals.size(),17,WHITE)
+	elif w>700:
+		if chapter==Stage.SPECTRA: label(x+287,756,"双座联动    /    0%d"%phase,16,AZ_VIOLET)
+		else: label(x+250,756,CALLSIGNS[a.id],16,tint)
+		if breach>0: label(x+699,756,"破盾硬直   /   %.1f s"%breach,17,MINT)
+		else: bar(x+703,744,298,9,cd("broken")/break_duration() if cd("broken") else stagger/BREAK_LIMIT,GOLD)
+	if chapter==Stage.SPECTRA and not core_seals and breach<=0:
+		label(x+1008,756,"可攻击",14,MINT)
+	if a.fury: label(x+170,756,"狂暴",16,RED)
+	var move_x=x+884 if core_seals else x+w*.45
+	if cd("broken") and a==pilot: label(move_x,756,"失衡",16,GOLD)
+	elif a.state in ["wind","volley","rush"]: label(move_x,756,MANEUVERS.get(a.move,""),17,tint)
+	label(x+w-97,757,"%.1f %%"%(100.*ratio),18)
+	bar(x+17,768,w-34,12,ratio,Color("6484ac") if core_seals else tint)
+	if chapter==Stage.PAIR and not a.fury: box(x+w*.5-2,765,4,18,WHITE)
+	for j in range(1,10): box(x+16+(w-34)*.1*j,768,2,12,Color("431525a8"))
+
+func ace_hud():
+	if not pilot: return
+	if partner:
+		ace_bar(144,569,pilot,boss_hp/ACE_HP[chapter])
+		ace_bar(727,569,partner,maxf(0.,partner.hp)/WING_HP)
+	else:
+		var top=WING_HP if pilot.id==Stage.AZALEA else ACE_HP[chapter]
+		ace_bar(144,1152,pilot,boss_hp/top)
+
+func arrival_banner():
+	var elapsed_gate=gate_length-gate_time
+	var u=smoothstep(0.,.28,elapsed_gate)*smoothstep(0.,.32,gate_time)
+	var c=TONES[chapter]
+	var nameplate=TARGETS[chapter]
+	var caption=CALLSIGNS[chapter]+"   /   HOSTILE"
+	if chapter==Stage.SPECTRA:
+		nameplate="终极闪术兵器  ·  斯佩克特拉"
+		caption="SPECTRA    /    TWIN NEURAL LINK"
+	elif chapter==Stage.ZEKE and enraged:
+		nameplate="泽克  ·  失控"
+		caption="OVERRIDE    /    神经控制权丧失"
+		c=RED
+		for i in 8:
+			var a=Vector2.from_angle(i*TAU/8.+.14*sin(real_t))
+			draw_line(boss,boss+a*1350,Color(c,.23*u),3.)
+		plasma(4,boss,825*u,772*u,Color(c,.47*u))
+	var dx=112*(1.-u)
+	if chapter in [Stage.SPECTRA,Stage.PAIR] or enraged:
+		poly([0,0,641,0,437,810,0,810],Color("06102e",u*.75))
+		headline(56,94,"0%d     /     "%(chapter+1)+("FINAL CONTACT" if chapter==6 else "SIGNAL DETECTED"),20,Color(c,u))
+		ln(56,118,523,118,Color(c,u*.58),1.)
+		label(55,753,"单击或按 Enter 跳过",16,Color(ICE,u))
+	if chapter in [Stage.SPECTRA,Stage.PAIR]:
+		story_panel(AZ_CARDS[0],61-dx,229,373,116,18,Vector2(401,118),2.42,u)
+		story_panel(CAM_ART,284-dx,229,373,116,18,Vector2(413,0),2.40,u)
+		for j in 2:
+			var x=68+j*224-dx
+			ln(x,489,x+201,489,Color(TONES[3+j],u),3.)
+			label(x,517,["阿泽莉亚","卡米丽娅"][j],18,Color(WHITE,u))
+	elif chapter==Stage.ZEKE and enraged:
+		story_panel(ROZE_ART,57-dx,342,372,177,25,Vector2(454,167),1.84,u)
+		ln(57-dx,549,374-dx,549,Color(c,u),2.)
+
+	draw_set_transform(Vector2(-dx,-81))
+	poly([0,281,681,281,630,435,0,435],Color("090c24",.92*u))
+	box(55,305,43,3,Color(c,u))
+	label(111,314,caption,17,Color(c,u))
+	label(55,396,nameplate,39,Color(WHITE,u))
+	reset_view()
+	if gate_text==TARGETS[chapter]: return
+	box(0,640,1440,62,Color("080d24",.86*u))
+	mid(720,680,gate_text,22,Color(WHITE,u),1300)
+	box(0,700,1440*elapsed_gate/gate_length,2,Color(c,u))
+
+const SEAL_TINT=Color("6aebff")
+
+func draw_seals():
+	if not core_seals:
+		if breach>0:
+			if breach>1.32:
+				var fade=(breach-1.32)/.33
+				var size=529.-95.*fade
+				plasma(23,boss,size,size,Color(SEAL_TINT,fade*fade))
+			ring(boss,131.,MINT,3.4,-PI*.5,TAU*breach/1.65-PI*.5)
+			plasma(4,boss,273,72,Color(MINT,.72))
+		return
+	for node in core_seals:
+		draw_line(boss,node.p,Color(SEAL_TINT,.34),1.9,true)
+		var flow=node.p.lerp(boss,fposmod(.74*t+node.slot*.41,1.))
+		plasma(4,flow,46,31,SEAL_TINT)
+	plasma(23,boss,434.,434.,Color(SEAL_TINT,.95))
+	for node in core_seals:
+		var p=node.p
+		var c=GOLD if node.stun else SEAL_TINT
+		var fan=(node.slot+node.salvos)%2==1
+		if node.warn:
+			if fan:
+				for side in [-1,1]:
+					for i in [0,2]:
+						draw_dashed_line(p,p+node.vector.rotated(side*(.175+.142*i))*280.,Color(c,.72),1.6,9.)
+			else:
+				draw_line(p,p+node.vector*1680.,Color(TONES[6],.27),24.)
+				draw_dashed_line(p,p+node.vector*1680.,Color(WHITE,.83),1.7,14.)
+		var rect=WING_BLADE if node.slot%2 else RAIL
+		var tilt=node.vector.angle()+PI
+		if not node.warn: tilt+=.13*sin(t*4.+node.slot)
+		var launch=smoothstep(0.,.38,node.age)
+		var theta=(t+gate_length-node.age)*.57+node.slot*TAU/6.
+		tilt=lerp_angle(-.23+.6*sin(theta)+.15*cos((t+gate_length-node.age)*3+node.slot),tilt,launch)
+		var zoom=lerpf(.245+.047*cos(theta),.217,launch)
+		plasma(4,p,204,94,Color(c,.44))
+		engine_part(rect,rect.get_center(),p,tilt,zoom,Color(1.9,1.8,2.) if node.flash else WHITE)
+		if node.warn:
+			var k=clampf(1.-node.fire/.68,0.,1.)
+			plasma(4,p+node.vector*42.,57.+69.*k,50.+84.*k,TONES[6])
+		for side in [-1,1]:
+			var a=side*PI*.5+t*1.2
+			ring(p,47.,c,2.,a,a+1.17)
+		if node.age<.36: continue
+		box(p.x-46,p.y-62,92,11,INK)
+		box(p.x-44,p.y-60,88*clampf(node.hp/node.max_hp,0,1),7,c)
+		for j in 3: box(p.x-22+22*j,p.y-60,2,7,INK)

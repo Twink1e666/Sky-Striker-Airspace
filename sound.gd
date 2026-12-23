@@ -45,8 +45,10 @@ func play_intro(form):
 func stop_intro():
 	if intro.is_inside_tree(): intro.stop()
 
-func _ready():
+func _init():
 	add_child(intro)
+
+func _ready():
 	setup_score()
 	for i in 10:
 		var p = AudioStreamPlayer.new()
@@ -95,7 +97,7 @@ func setup_score():
 		channels.append(p)
 
 func menu_step(screen,dt):
-	var target=1 if screen=="twins" else (0 if screen in ["ready","build","collection"] else -1)
+	var target=1 if screen=="twins" else (0 if screen in ["ready","build","collection","route","records","raid"] else -1)
 	for i in menus.size():
 		var p=menus[i]
 		var active=i==target

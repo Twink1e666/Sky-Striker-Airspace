@@ -52,7 +52,7 @@ const MARK_WIND=.25
 const MARK_FIRE=.5
 const MARK_WATER=.20
 const MARK_ENERGY=30.
-const MARK_HEAL=7.5
+const MARK_HEAL=15.
 const MARK_WEAKEN_TIME=3.
 const LASER_MAX=1.1
 var boss_mark={}
@@ -140,10 +140,26 @@ const LUNGE_SPEED=2250.
 var cursor_at=null
 var swing_axis=Vector2.RIGHT
 var volley_axis=Vector2.RIGHT
-enum Arena { LEGACY, SWARM, ZEKE, HAMP, AZALEA }
+enum Arena { LEGACY, SWARM, ZEKE, HAMP, AZALEA, ACE }
 var arena=Arena.LEGACY
 const FLARE_RANGE=515.
-const SPRAY_DAMAGE=201.
+const DIRECT_FIRE=2.
+const SPRAY_DAMAGE=201.*DIRECT_FIRE
+const FIELD_RIGHT=1389.
+var easy_mode=false
+
+# The campaign enables this only for eligible boss encounters.
+func easy_boss():
+	return false
+
+func boss_tempo():
+	return .85 if easy_boss() else 1.
+
+func incoming_multiplier(target=null):
+	if easy_boss() and (target==null or target.get("wing",false) or target.get("role")=="pod"):
+		return 1.2
+	return 1.
+
 const TIDE_RANGE=480.
 const TIDE_DAMAGE=110.
 const FLARE_RADIUS=162.
@@ -166,16 +182,23 @@ func aim():
 func launch(preview_hand=false):
 	begin(preview_hand)
 
+# Detached barrier nodes are also in mobs so every weapon uses the same hit path.
+var core_seals=[]
+
+func boss_targetable():
+	return arena!=Arena.SWARM and core_seals.is_empty()
+
 func closest_enemy(origin,axis=Vector2.ZERO):
 	var target=null
 	var best=INF
-	if arena!=Arena.SWARM and (boss-origin).dot(axis)>=0:
+	if boss_targetable() and (boss-origin).dot(axis)>=0:
 		target=boss
 		best=origin.distance_squared_to(boss)
 	for m in mobs:
 		if m.hp<=0 or m.ally>0 or (m.p-origin).dot(axis)<0: continue
-		if origin.distance_squared_to(m.p)<best:
-			best=origin.distance_squared_to(m.p)
+		var score=origin.distance_squared_to(m.p)*(.18 if m.get("module",false) else 1.)
+		if score<best:
+			best=score
 			target=m.p
 	return target
 
@@ -206,11 +229,14 @@ func advance_ignition(dt):
 			effects.back().axis=ignition_axis
 			shake=1.8
 
-func _ready():
+func _init():
 	add_child(audio)
+
+func _ready():
 	set_process_input(true)
 
 func begin(use_preview=false):
+	core_seals.clear()
 	audio.stop_intro()
 	arena=Arena.LEGACY
 	cursor_at=null
@@ -768,7 +794,7 @@ func cast(i):
 	skill_axis=aim()
 	pending_attack.clear()
 	if kit.form==4 and hp<MAX_HP:
-		var gain=minf(75,MAX_HP-hp)
+		var gain=minf(150,MAX_HP-hp)
 		hp+=gain
 		fx("heal",pos,Color("59ffba"),gain,.72)
 	hold_time=-1
@@ -797,7 +823,7 @@ func cast(i):
 			pierce=true
 		3: jam(enhanced)
 		4:
-			projectile("wave",pos,skill_axis*1120,1750,enhanced)
+			ranged_shot("wave",pos,skill_axis*1120,1750,enhanced)
 			shots.back().vector_cast=true
 			fx("diffuser",pos,Color("98ff67"),115,.42)
 			effects.back().axis=skill_axis
@@ -812,7 +838,7 @@ func cast(i):
 		8:
 			timers.eagle=2.2
 			timers.reflect=2.2 if enhanced else 0.0
-		9: projectile("shark",pos,aim()*1580,1150,enhanced)
+		9: ranged_shot("shark",pos,aim()*1580,1150,enhanced)
 		10:
 			timers.base=10
 			auto_arm=enhanced
@@ -875,6 +901,15 @@ func screen_entry(field,a,b):
 func latch(at):
 	fx("latch",at,Color("ffbe46"),64,.34)
 	audio.cue("clang")
+
+func tracks_target(kind,boost):
+	return kind in ["seek","anchor"] or (boost and kind in ["bolt","laser"])
+
+# Only player fire goes through this path. The cluster's straight impact and
+# its homing fragments have different damage rules but share one EN payout.
+func ranged_shot(kind,p,v,damage,boost=false):
+	projectile(kind,p,v,damage if tracks_target(kind,boost) else damage*DIRECT_FIRE,boost)
+	if kind=="cluster": shots.back().fragment=damage*.17
 
 func projectile(kind,p,v,damage,boost=false):
 	shots.append({"kind":kind,"p":p,"v":v,"damage":damage,"boost":boost,"age":0.0,"hostile":kind in ["orb","heavy","rocket","lance","crescent"],"form":kit.form,"trail":PackedVector2Array([p])})
@@ -945,7 +980,7 @@ func incoming_scale(emitter):
 func hit_unit(m,amount,f=-1):
 	if m.hp<=0 or m.ally>0 or amount<=0: return
 	var bonus=mark_hit(m,m.p,kit.form if f<0 else f)
-	m.hp-=amount*bonus.x+bonus.z
+	m.hp-=amount*bonus.x*incoming_multiplier(m)+bonus.z
 
 func regenerate(dt):
 	energy+=25.*dt
@@ -960,7 +995,7 @@ func weapon_step(dt):
 		if burn.next<=0:
 			burn.next+=.4
 			if m==null: strike(46.,0,false,null,false,"burn",2)
-			else: m.hp-=46.
+			else: m.hp-=46.*incoming_multiplier(m)
 			fx("embers",boss if m==null else m.p,Color("ff7828"),53,.22)
 			burn.left-=1
 			if not burn.left: burns.erase(burn)
@@ -982,10 +1017,10 @@ func weapon_step(dt):
 		spray_tick+=.1
 		audio.cue("shot")
 		for m in mobs:
-			if m.ally<=0 and m.hp>0 and in_flame(m.p,22):
+			if m.ally<=0 and m.hp>0 and in_flame(m.p,m.get("radius",22)):
 				hit_unit(m,SPRAY_DAMAGE)
 				fx("embers",m.p,Color("ff9432"),52,.17)
-		if arena!=Arena.SWARM and in_flame(boss,fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA] else 98):
+		if boss_targetable() and in_flame(boss,fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else 98):
 			strike(SPRAY_DAMAGE,11,false,boss.y,false,"gun",2)
 			fx("embers",boss,Color("ff9432"),85,.17)
 	if energy<=0: spraying=false
@@ -1013,7 +1048,7 @@ func wind_laser(axis,power,charged):
 	var held=float(charged) if typeof(charged)==TYPE_FLOAT else (LASER_MAX if charged else 0.)
 	var extra=clampf((held-.55)/.55,0.,1.)
 	charged=held>=.55
-	var damage=(lerpf(590.,1050.,extra) if charged else 100.)*power
+	var damage=(lerpf(590.,1050.,extra) if charged else 100.)*power*DIRECT_FIRE
 	ray_flash(pos+axis*53,end,Color(Kit.TINT[1]))
 	effects.back().r=lerpf(1.75,2.8,extra) if charged else .39
 	effects.back().life=.23 if charged else .09
@@ -1023,13 +1058,13 @@ func wind_laser(axis,power,charged):
 	var landed=false
 	for m in mobs:
 		if m.ally>0 or m.hp<=0: continue
-		if Geometry2D.get_closest_point_to_segment(m.p,pos,end).distance_to(m.p)<=22+w:
+		if Geometry2D.get_closest_point_to_segment(m.p,pos,end).distance_to(m.p)<=m.get("radius",22)+w:
 			hit_unit(m,damage)
 			landed=true
 			fx("impact",m.p,Color(Kit.TINT[1]),83 if charged else 27,.15)
 	var contact=Geometry2D.get_closest_point_to_segment(boss,pos,end)
-	var hit=contact.distance_to(boss)<=fighter_radius()+w if arena in [Arena.ZEKE,Arena.AZALEA] else absf(contact.x-boss.x)<95+w and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+w
-	if arena!=Arena.SWARM and hit:
+	var hit=contact.distance_to(boss)<=fighter_radius()+w if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else absf(contact.x-boss.x)<95+w and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+w
+	if boss_targetable() and hit:
 		landed=true
 		strike(damage,64 if charged else 4,false,contact.y,false,"gun",1)
 		fx("impact",contact,Color(Kit.TINT[1]),96 if charged else 36,.16)
@@ -1090,7 +1125,7 @@ func shoot(axis,power,heavy,charged):
 	if spread==1: angles=[-.19,.19,0.]
 	if spread==2: angles=[-.51,-.17,.17,.51]
 	for j in angles:
-		projectile(kind,pos+axis*22,axis.rotated(j)*speed,damage*power*(.6 if f==3 and j!=0 else 1.))
+		ranged_shot(kind,pos+axis*22,axis.rotated(j)*speed,damage*power*(.6 if f==3 and j!=0 else 1.))
 		shots.back().reward=reward
 	audio.cue(["shot","gust","cleave","splash","punch"][f])
 
@@ -1170,7 +1205,7 @@ func spin_tides(cut):
 	var origin=cut.tide_origin+(PI/3. if cut.second else 0.)
 	for i in 3:
 		var axis=Vector2.from_angle(origin+i*TAU/3.+randf_range(-.19,.19))
-		projectile("tide",pos+axis*155.,axis*720.,TIDE_DAMAGE*cut.power)
+		ranged_shot("tide",pos+axis*155.,axis*720.,TIDE_DAMAGE*cut.power)
 
 func cut_contact():
 	var a=queued_cut
@@ -1190,13 +1225,13 @@ func cut_contact():
 			if s.p.distance_to(pos)>reach or (not a.spin and pos.direction_to(s.p).dot(a.axis)<0.38): continue
 			if s.kind=="orb" or (a.charged and s.kind=="heavy"): s.age=10
 	for m in mobs:
-		if m.hp>0 and m.ally<=0 and pos.distance_to(m.p)<reach+24 and (a.spin or pos.direction_to(m.p).dot(a.axis)>.27):
+		if m.hp>0 and m.ally<=0 and pos.distance_to(m.p)<reach+m.get("radius",24) and (a.spin or pos.direction_to(m.p).dot(a.axis)>.27):
 			contact=m.p
 			if explosive: ignite_enemy(m)
 			hit_unit(m,dmg)
 			fx("impact",m.p,Color(Kit.TINT[kit.form]),56,.18)
-	var radius=fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA] else 91
-	if arena!=Arena.SWARM and pos.distance_to(boss)<reach+radius and (a.spin or pos.direction_to(boss).dot(a.axis)>.27 or pos.distance_to(boss)<radius):
+	var radius=fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else 91
+	if boss_targetable() and pos.distance_to(boss)<reach+radius and (a.spin or pos.direction_to(boss).dot(a.axis)>.27 or pos.distance_to(boss)<radius):
 		var strong=a.finish or a.charged
 		var poise=84 if strong else (58 if a.heavy else 24)
 		strike(dmg,poise,pierce,pos.y,cd("flame")>0,"melee")
@@ -1229,7 +1264,7 @@ func cut_contact():
 				if m.ally<=0 and m.p.distance_to(contact)<156:
 					hit_unit(m,225)
 					ignite_enemy(m)
-			if arena!=Arena.SWARM and boss.distance_to(contact)<156:
+			if boss_targetable() and boss.distance_to(contact)<156:
 				strike(225,50,false,null,false,"melee")
 				ignite_enemy(null)
 	if kit.form==3 and a.charged and a.heavy and turns==2:
@@ -1238,12 +1273,12 @@ func cut_contact():
 		a.second=true
 		queued_cut=a
 	if kit.form==0:
-		projectile("scarlet",pos,a.axis*1240,(235 if a.charged else (155 if a.heavy or a.finish else 105))*a.power)
+		ranged_shot("scarlet",pos,a.axis*1240,(235 if a.charged else (155 if a.heavy or a.finish else 105))*a.power)
 		if contact==null: shots.back().reward={"amount":50 if a.charged else 20}
 	elif kit.form==2 and (a.enhanced or a.charged or a.finish or cd("blaze")>0):
-		projectile("flare",pos,a.axis*975,(575 if a.charged else 405)*a.power)
+		ranged_shot("flare",pos,a.axis*975,(575 if a.charged else 405)*a.power)
 		if contact==null: shots.back().reward={"amount":50 if a.charged else 20}
-	elif cd("flame")>0: projectile("fire",pos,a.axis*970,157,true)
+	elif cd("flame")>0: ranged_shot("fire",pos,a.axis*970,157,true)
 	if anchors>0:
 		projectile("anchor",pos,a.axis*940,95,charm)
 		anchors-=1
@@ -1262,7 +1297,7 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 				if m.ally<=0 and m.p.distance_to(pos)<250: hit_unit(m,dmg*.45,shooter)
 		return
 	var f=kit.form if shooter<0 else shooter
-	var core=arena in [Arena.ZEKE,Arena.AZALEA] or hit_y==null or absf(boss.y-hit_y)<=CORE_HALF_HEIGHT
+	var core=arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] or hit_y==null or absf(boss.y-hit_y)<=CORE_HALF_HEIGHT
 	var blade=source=="melee"
 	var scale=1.0
 	if source in ["gun","melee"]:
@@ -1299,7 +1334,8 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	var bonus=NO_MARK_BONUS if source=="burn" or dmg<=0 else mark_hit(boss_mark,boss,f)
 	if source=="burn": source="melee"
 	poise*=bonus.y
-	var dealt=minf(vulnerable_hp(),(dmg*scale+(55 if fire_hit else 0))*bonus.x+bonus.z)
+	var fire_bonus=55. if blade else 55.*DIRECT_FIRE
+	var dealt=minf(vulnerable_hp(),(dmg*scale+(fire_bonus if fire_hit else 0))*bonus.x*incoming_multiplier()+bonus.z)
 	boss_hp-=dealt
 	if not cd("damage_window"): burst_damage=0
 	burst_damage+=dealt
@@ -1318,10 +1354,10 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	apply_stagger(poise)
 
 func break_duration():
-	return 3.25 if arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA] else BREAK_DURATION
+	return 3.25 if arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA,Arena.ACE] else BREAK_DURATION
 
 func apply_stagger(amount):
-	if arena==Arena.SWARM: return
+	if not boss_targetable(): return
 	if cd("broken")>0: return
 	stagger+=amount*(1.6 if cd("fragile")>0 else 1.0)
 	if stagger<BREAK_LIMIT: return
@@ -1388,8 +1424,11 @@ func guard_tick(dt):
 
 func enemy_damage(base,emitter=null):
 	# Boss escorts keep their own damage even when firing alongside the boss.
-	if emitter==null and arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA]:
-		return roundf(base*BOSS_DAMAGE)+150.
+	if emitter==null and arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA,Arena.ACE]:
+		var normal=roundf(base*BOSS_DAMAGE)+150.
+		return roundf(normal*.7) if easy_boss() else normal
+	if emitter!=null and easy_boss() and (emitter.get("wing",false) or emitter.get("role")=="pod"):
+		return roundf((base+100.)*.7)
 	return base+100.
 
 func hurt(dmg,blockable=true,push=220,emitter=null):
@@ -1422,7 +1461,9 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			timers.perfect_guard=COUNTER_TIME
 			timers.attack=minf(cd("attack"),0.08)
 			if cd("link")>0: timers.link=minf(4.0,cd("link")+1.0)
-			projectile("return",pos,(boss-pos).normalized()*1400,840 if kit.form==3 else 510)
+			var counter_at=closest_enemy(pos) if core_seals else boss
+			if counter_at!=null:
+				ranged_shot("return",pos,pos.direction_to(counter_at)*1400,840 if kit.form==3 else 510)
 			timers.inv=0.28
 			hitstop=0.05
 			audio.cue("parry")
@@ -1507,11 +1548,11 @@ func emergency_eject():
 	timers.swing=0.0
 	timers.relay=0
 	revived=true
-	hp=MAX_HP*.5
+	hp=MAX_HP
 	close_select()
 	clear_hostile()
 	timers.inv=2.5
-	say("紧急脱离  /  零衣半血回场",2.5)
+	say("紧急脱离  /  零衣满血回场",2.5)
 	audio.cue("switch")
 
 func _process(delta):
@@ -1567,7 +1608,7 @@ func simulate(dt):
 	elif guarding or hold_time>0: speed*=0.52
 	if cd("dash")>0: pos+=dash_dir*1190*dt
 	else: pos+=move_dir*speed*dt
-	pos=pos.clamp(Vector2(43,125),Vector2(1015 if arena in [Arena.LEGACY,Arena.HAMP] else 1389,709))
+	pos=pos.clamp(Vector2(43,125),Vector2(1015 if arena==Arena.LEGACY else FIELD_RIGHT,709))
 	if not queued_cut.is_empty():
 		var threshold=.54 if turns==1 else (.27 if queued_cut.get("second",false) else .76)
 		if cd("swing")<=motion_length*threshold: cut_contact()
@@ -1622,7 +1663,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 			timers.armor=0
 			audio.cue("alert")
 		if cd("pulse")==0 and cd("rush")==0:
-			next_attack-=dt
+			next_attack-=dt*boss_tempo()
 			if next_attack<=0: pattern()
 	update_mobs(dt)
 	update_shots(dt)
@@ -1701,6 +1742,9 @@ func update_mode(dt,rushing):
 	if cd("snare")>0: return
 	var y=408+sin(t*[1.07,0.45,0.62,0.74][mode])*[148,75,114,131][mode]
 	if cd("rush_warn")>0: y=rush_y
+	heavy_drift(dt,y)
+
+func heavy_drift(dt,y):
 	boss=boss.move_toward(Vector2(1112+42*sin(t*0.72),y),dt*350)
 
 func fan(count,speed,spacing):
@@ -1764,7 +1808,7 @@ func update_mobs(dt):
 		if m.ally>0:
 			m.ally-=dt
 			if m.fire<=0:
-				if m.get("medic",false): hp=minf(MAX_HP,hp+10)
+				if m.get("medic",false): hp=minf(MAX_HP,hp+20)
 				projectile("seek",m.p,(boss-m.p).normalized()*890,72)
 				shots.back().form=1
 				m.fire=0.44
@@ -1788,7 +1832,7 @@ func fire_blast(center,s):
 	for m in mobs:
 		if m.ally<=0 and m.hp>0 and m.p.distance_to(center)<=FLARE_RADIUS:
 			hit_unit(m,s.damage,s.form)
-	if arena!=Arena.SWARM and boss.distance_to(center)<=FLARE_RADIUS:
+	if boss_targetable() and boss.distance_to(center)<=FLARE_RADIUS:
 		strike(s.damage,76,false,center.y,true,"gun",s.form)
 	fx("detonation",center,Color("58ffbf" if s.kind=="cluster" else "ff7524"),FLARE_RADIUS,.37)
 	audio.cue("impact")
@@ -1801,7 +1845,7 @@ func update_shots(dt):
 		var kind=s.kind
 		if kind=="rocket" and s.age<1.45:
 			s.v=s.v.lerp((pos-s.p).normalized()*460,dt*2.7)
-		elif kind in ["seek","anchor"] or (s.boost and kind in ["bolt","laser"]):
+		elif tracks_target(kind,s.boost):
 			var target=closest_enemy(s.p,Vector2.ZERO if s.get("split",false) else s.v)
 			if target!=null: s.v=s.v.lerp(s.p.direction_to(target)*1220,minf(1,dt*14))
 		var start=s.p
@@ -1845,8 +1889,8 @@ func update_shots(dt):
 			for m in mobs:
 				if m.ally>0 or m.hp<=0: continue
 				var point=Geometry2D.get_closest_point_to_segment(m.p,start,s.p)
-				if point.distance_to(m.p)<58: first=minf(first,start.distance_to(point))
-			if arena!=Arena.SWARM:
+				if point.distance_to(m.p)<36+m.get("radius",22): first=minf(first,start.distance_to(point))
+			if boss_targetable():
 				var point=Geometry2D.get_closest_point_to_segment(boss,start,s.p)
 				if point.distance_to(boss)<fighter_radius()+32: first=minf(first,start.distance_to(point))
 			if first<INF:
@@ -1869,7 +1913,7 @@ func update_shots(dt):
 			r=19
 		if kind=="cluster":
 			var point=null
-			if arena!=Arena.SWARM and Geometry2D.get_closest_point_to_segment(boss,start,s.p).distance_to(boss)<(fighter_radius()+14 if arena in [Arena.ZEKE,Arena.AZALEA] else 109): point=boss
+			if boss_targetable() and Geometry2D.get_closest_point_to_segment(boss,start,s.p).distance_to(boss)<(fighter_radius()+14 if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else 109): point=boss
 			for m in mobs:
 				if m.ally<=0 and m.hp>0 and Geometry2D.get_closest_point_to_segment(m.p,start,s.p).distance_to(m.p)<40: point=m.p
 			if point!=null:
@@ -1878,7 +1922,7 @@ func update_shots(dt):
 				s.age=10
 			elif s.age>=.72:
 				for j in range(-2,3):
-					projectile("seek",s.p,s.v.rotated(.32*j)*1.3,s.damage*.17)
+					projectile("seek",s.p,s.v.rotated(.32*j)*1.3,s.get("fragment",s.damage*.17))
 					shots.back().form=s.form
 					shots.back().reward=s.reward
 					shots.back().split=true
@@ -1886,9 +1930,12 @@ func update_shots(dt):
 				s.age=10
 			continue
 		for m in mobs:
-			if m.ally>0 or m.hp<=0 or m.p.distance_to(Geometry2D.get_closest_point_to_segment(m.p,start,s.p))>r+22: continue
+			if m.ally>0 or m.hp<=0 or m.p.distance_to(Geometry2D.get_closest_point_to_segment(m.p,start,s.p))>r+m.get("radius",22): continue
 			if kind=="anchor": latch(m.p)
-			if kind=="shark" or (kind=="anchor" and (s.boost or s.form==4)):
+			if (m.get("wing",false) or m.get("module",false)) and kind in ["shark","anchor"]:
+				m.stun=maxf(.8,m.stun)
+				hit_unit(m,s.damage,s.form)
+			elif kind=="shark" or (kind=="anchor" and (s.boost or s.form==4)):
 				m.ally=6
 				m.stun=0
 			elif kind=="anchor": m.stun=3
@@ -1902,10 +1949,10 @@ func update_shots(dt):
 			if kind not in ["wave","laser","fire"]:
 				s.age=10
 				break
-		if s.age>6 or arena==Arena.SWARM: continue
+		if s.age>6 or not boss_targetable(): continue
 		var contact=Geometry2D.get_closest_point_to_segment(boss,start,s.p)
 		var hit=absf(contact.x-boss.x)<95+r and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+r
-		if arena in [Arena.ZEKE,Arena.AZALEA]: hit=contact.distance_to(boss)<=fighter_radius()+r
+		if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE]: hit=contact.distance_to(boss)<=fighter_radius()+r
 		if hit:
 			var poise={"scarlet":12,"tide":9,"anchor":90 if s.form==4 else 56,"shark":490,"return":340 if s.form==3 else 250,"wave":155,"bolt":16,"laser":64,"fire":22}.get(kind,3)
 			if kind=="shark" and s.boost: timers.fragile=6.0
