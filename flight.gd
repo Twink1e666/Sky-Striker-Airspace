@@ -1,4 +1,4 @@
-extends "res://choreography.gd"
+extends "res://azalea_art.gd"
 
 const PANEL=Color("0a192ef2")
 const DIM=Color("a2bfd7")
@@ -99,9 +99,10 @@ func portrait(f,at,r):
 
 const LIME=Color("d3ff14")
 const MENU_ROWS=[Rect2(88,133,284,65),Rect2(88,214,284,40),Rect2(88,270,284,40),Rect2(88,326,284,40)]
+const AZ_TILE=Rect2(996,406,378,56)
 const HAMP_TILE=Rect2(996,548,378,56)
 const SORTIE=Rect2(996,623,378,131)
-const NEWS=Rect2(88,398,424,213)
+const NEWS=Rect2(88,398,424,237)
 const MISSION=Rect2(88,657,424,98)
 const SIDE=Rect2(1311,19,85,75)
 const OPTIONS=[KEY_M,KEY_N,KEY_V,KEY_J]
@@ -110,10 +111,13 @@ var selected=0
 var drawer=false
 var slide=0.0
 var feature=2
-var cycle=0.0
+var twins=preload("res://twin_channel.gd").new(self)
 var preview_form=0
 
 func _input(event):
+	if screen=="twins":
+		twins.input(event)
+		return
 	if screen!="ready" or preview:
 		super(event)
 		return
@@ -145,6 +149,12 @@ func _input(event):
 		drawer=true
 		audio.cue("select")
 		return
+	if key==KEY_F3 or (click and NEWS.has_point(event.position)):
+		twins.open()
+		return
+	if key==KEY_F2 or (click and AZ_TILE.has_point(event.position)):
+		launch_azalea()
+		return
 	if checkpoint>=LESSONS.size() and (key==KEY_H or (click and HAMP_TILE.has_point(p))):
 		launch_hamp()
 		return
@@ -160,11 +170,6 @@ func _input(event):
 	if click:
 		if SORTIE.has_point(p): choose_home(0)
 		elif MISSION.has_point(p): choose_home(1)
-		elif NEWS.has_point(p):
-			if absf(p.x-NEWS.get_center().x)>168:
-				feature=1+posmod(feature-1+(-1 if p.x<300 else 1),4)
-				cycle=0
-			else: choose_home(3)
 		else:
 			for i in 4:
 				if p.distance_to(Vector2(974+i*86,58))<38: preview_deploy(i+1)
@@ -179,6 +184,7 @@ func choose_home(i):
 	selected=0
 	if i==3:
 		preview_deploy(feature)
+		feature=feature%4+1
 		return
 	audio.cue("select")
 	home_key([KEY_ENTER,KEY_B,KEY_T][i])
@@ -200,11 +206,6 @@ func home_step(delta):
 	if preview_form:
 		cutin_left=maxf(0,cutin_left-delta)
 		if cutin_left==0: preview_form=0
-	elif not drawer and not preview and not NEWS.has_point(get_local_mouse_position()):
-		cycle+=delta
-		if cycle>6:
-			feature=feature%4+1
-			cycle=0
 
 func badge(f,at,r,c):
 	var pts=PackedVector2Array()
@@ -275,22 +276,7 @@ func title_screen():
 		if active:
 			var tip=["ENTER  出击","B  查看","T  从头开始","1 – 4  预览"][i]
 			label(393,y+7,tip,17,ICE)
-	# Rotating armor showcase. Both arrows and the illustration are interactive.
-	var f=feature
-	var c=Color(Kit.TINT[f])
-	draw_rect(NEWS.grow(2),Color("95a6c4"))
-	draw_texture_rect_region(FORMS_ART[f],NEWS,Rect2(0,clampf(FACES[f].get_center().y-258,0,597),1200,603))
-	poly([88,398,264,398,239,429,88,429],c)
-	headline(104,420,"LINK   /   0%d"%f,18,INK)
-	box(88,535,424,76,Color("01020bec"))
-	label(108,566,Kit.FORMS[f],26,c)
-	label(108,594,Kit.TRAIT[f],17)
-	label(402,584,"点击预览",17,ICE)
-	for side in [-1,1]:
-		var x=300+side*194
-		disc(Vector2(x,491),17,Color("030817b5"))
-		arrow(x,491,side)
-	for j in 4: disc(Vector2(264+24*j,630),4.5,WHITE if j+1==f else Color("667288"))
+	twins.promo(NEWS.has_point(p) and not drawer)
 	panel(88,657,424,98,Color("221155ef"),Color("a99bff"))
 	headline(107,693,"MISSION",26)
 	label(107,729,"解锁闪刀魔法    %02d / 13"%owned,18,ICE)
@@ -299,6 +285,10 @@ func title_screen():
 		box(-26,-36,52,72,Color("57c5c4"))
 		paint_art([1,3,0][j],Vector2(0,-4),46)
 	reset_view()
+	panel(996,406,378,56,Color("432858") if AZ_TILE.has_point(p) else PANEL,AZ_VIOLET)
+	headline(1020,442,"F2   /   AZALEA",21,AZ_VIOLET)
+	label(1206,442,"阿泽莉亚",19,WHITE)
+	arrow(1335,434,1,AZ_VIOLET)
 	if cleared:
 		var active=HAMP_TILE.has_point(p)
 		panel(996,548,378,56,Color("471d37") if active else PANEL,RED)
@@ -332,7 +322,7 @@ func settings_drawer():
 		var hot=Rect2(x+37,y,442,55).has_point(get_local_mouse_position())
 		box(37,y,442,55,Color("2d5665") if hot else Color("183345"))
 		box(37,y,4,55,LIME)
-		label(58,y+35,["M     全部声音","N     战斗音乐","V     首次换装特写","J      烈火再燃预览"][i],19)
+		label(58,y+35,["M     全部声音","N     背景音乐","V     首次换装特写","J      烈火再燃预览"][i],19)
 		if i<3: label(403,y+35,"开" if [not audio.muted,not audio.music_off,show_intros][i] else "关",18,LIME)
 		arrow(458,y+27,1,ICE)
 	label(37,447,"战斗操作",22)
@@ -344,6 +334,7 @@ func _process(delta):
 	super(delta)
 	home_step(delta)
 	var sortie=lesson<0 and screen in ["fight","pause"]
+	audio.menu_step(screen,minf(delta,.05))
 	audio.score_step(phase if sortie else 0,screen=="pause",minf(delta,0.05))
 	position=Vector2(sin(real_t*151),cos(real_t*127))*shake*0.48 if screen=="fight" and menu=="" and cutin_left<=0 else Vector2.ZERO
 
@@ -351,6 +342,9 @@ func _draw():
 	var now=real_t if screen in ["ready","build"] else (t+1.24-finale if screen=="win" else t)
 	material.set_shader_parameter("clock",now)
 	reset_view()
+	if screen=="twins":
+		twins.draw()
+		return
 	if screen!="ready" or preview: landscape(now)
 	if screen=="ready":
 		if preview:
@@ -366,6 +360,7 @@ func _draw():
 		training_result()
 		return
 	if lesson>=0: range_world()
+	elif arena==Arena.AZALEA: az_world()
 	elif arena==Arena.ZEKE: zeke_world()
 	elif arena in [Arena.LEGACY,Arena.HAMP]:
 		heavy_unit(now)
@@ -909,7 +904,7 @@ func status_icons():
 func hud():
 	var tint=Color(Kit.TINT[kit.form])
 	var lower=screen=="fight" and pos.x<614 and pos.y<267
-	if arena==Arena.ZEKE and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
+	if arena in [Arena.ZEKE,Arena.AZALEA] and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
 	if lower: draw_set_transform(Vector2(0,486))
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
@@ -975,23 +970,39 @@ func hud():
 		mid(tag.x,tag.y+4,"硬直" if cd("stun") else (weapon if guarding else weapon+("  ◆" if not cd("dash_cd") else "  ◇")),13,tint)
 	front_hud()
 	if arena==Arena.SWARM: return
+	var az=arena==Arena.AZALEA
 	var max_health=ZEKE_HP if arena==Arena.ZEKE else BOSS_HP
+	if az: max_health=AZ_HP if phase==1 else TEMPERANCE_HP
 	var resist=screen=="fight" and cd("resist_notice")>0 and kit.form==resisted_form and resists_weapon()
 	if resist:
 		var opacity=minf(1.,cd("resist_notice")*4.)
 		panel(541,691,358,33,Color(PANEL,opacity*.94))
 		mid(720,714,"它在抵抗我的「%s」攻击！"%Kit.FORMS[kit.form],17,Color(GOLD,opacity),348)
-	panel(144,730,1152,62,PANEL,Color("fb7764"))
-	label(167,757,"闪术兵器    /    汉普" if arena==Arena.HAMP else "闪刀姬    /    泽克",19)
-	label(448,756,"PHASE  0%d"%phase,16,GOLD)
+	var accent=(AZ_VIOLET if phase==1 else AZ_PINK) if az else RED
+	panel(144,730,1152,62,PANEL,accent)
+	if az:
+		var face=Rect2(536,115,310,310) if phase==1 else Rect2(345,0,350,350)
+		draw_texture_rect_region(AZ_CARDS[phase-1],Rect2(163,734,32,32),face)
+		label(205,757,"阿泽莉亚" if phase==1 else "阿泽莉亚·节制",19)
+		if az_state=="wind": label(559,756,AZ_MOVES[az_move],15,accent)
+	else: label(167,757,"闪术兵器    /    汉普" if arena==Arena.HAMP else "闪刀姬    /    泽克",19)
+	label(417 if az else 448,756,"PHASE  0%d"%phase,16,GOLD)
 	var state="失衡  %.1f s"%cd("broken") if cd("broken") else ("装甲格挡" if cd("armor") else "失衡值")
+	if az:
+		if az_state=="equip": state="节制装着"
+		elif az_guarding(): state="正面架盾"
+		elif az_state=="recover" and not cd("broken"): state="近战破绽"
 	label(667,756,state,15,GOLD)
 	bar(776,745,350,9,cd("broken")/break_duration() if cd("broken") else stagger/BREAK_LIMIT,GOLD)
 	mid(1221,758,"%.1f %%"%(100*boss_hp/max_health),19)
 	bar(166,768,1108,12,old_health/max_health,GOLD)
 	var edge=166+1108*boss_hp/max_health
-	box(166,768,edge-166,12,RED)
+	box(166,768,edge-166,12,accent)
 	for j in range(1,10): box(165+110.8*j,768,2,12,Color("431525a8"))
+	if az and phase==1:
+		var gate=166+1108*AZ_LIMIT/AZ_HP
+		box(gate-2,766,4,16,WHITE)
+		poly([gate-5,762,gate+5,762,gate,767],GOLD)
 	if cd("damage_window")>0:
 		var glow=cd("big_hit")/0.24
 		var opacity=minf(1,cd("damage_window")*4)
@@ -1009,15 +1020,22 @@ func intro():
 	panel(484,209,472,460,PANEL,accent)
 	var shot=HAMP if arena==Arena.HAMP else (RESCUE_ART if won else (ZEKE_ART if arena==Arena.ZEKE else SPELL_ART[6]))
 	var center=Vector2(493,342) if arena==Arena.HAMP else (Vector2(600,227) if won else Vector2(470,260))
+	if arena==Arena.AZALEA:
+		shot=AZ_CARDS[phase-1]
+		center=Vector2(600,246 if phase==1 else 217)
 	draw_texture_rect_region(shot,Rect2(485,213,470,156),Rect2(Vector2(0,clampf(center.y-190,0,801)),Vector2(1200,398)))
-	mid(720,444,("汉普击破" if arena==Arena.HAMP else "泽克击破") if won else "作战失败",48,accent)
+	var title="汉普击破" if arena==Arena.HAMP else "泽克击破"
+	if arena==Arena.AZALEA: title="阿泽莉亚·节制击破"
+	mid(720,444,title if won else "作战失败",39 if arena==Arena.AZALEA and won else 48,accent,460)
 	mid(720,498,"用时 %d 秒     剩余生命 %d     牌库 %d"%[int(t),ceili(hp),kit.deck.size()],18,ICE,430)
 	mid(720,550,"换装 %d     施法 %d     回收 %d     破甲 %d"%[summary.swaps,summary.hands,summary.recover,summary.breaks],17,GOLD)
-	mid(720,577,"B   调整卡组",14,WHITE)
+	var next_duel=arena==Arena.AZALEA or (won and arena==Arena.HAMP)
+	mid(720,577,"B   调整卡组      ESC   返回大厅" if next_duel else "B   调整卡组",14,WHITE)
 	panel(521,587,398,65,accent)
 	var action="再次出击"
 	if won and arena==Arena.ZEKE: action="迎击汉普"
-	elif arena==Arena.HAMP and not won: action="重试汉普"
+	elif arena==Arena.HAMP: action="迎击阿泽莉亚" if won else "重试汉普"
+	elif arena==Arena.AZALEA: action="再战阿泽莉亚" if won else "重试阿泽莉亚"
 	mid(720,628,"ENTER     "+action,23,INK)
 
 func select_ui():
@@ -1128,7 +1146,9 @@ func guide():
 	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
 	label(198,681,"致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣半血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
-	label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
+	if arena==Arena.AZALEA:
+		label(198,718,"30% 换装    ·    镰刃内圈安全    ·    绕后破盾    ·    干扰波可打断双瞳齐射",17,AZ_VIOLET)
+	else: label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
 	label(1010,718,"Backspace  返回整备",17,GOLD)
 
 func catalogue():

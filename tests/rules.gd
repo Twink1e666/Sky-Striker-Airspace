@@ -156,7 +156,11 @@ func hamp_flow():
 	await process_frame
 	key(KEY_ENTER)
 	key(KEY_ENTER)
-	check(g.screen=="fight" and g.arena==g.Arena.SWARM and g.wave_index==0,"restart after final victory")
+	check(g.screen=="fight" and g.arena==g.Arena.AZALEA and g.phase==1,"Azalea after HAMP victory")
+	key(KEY_TAB)
+	key(KEY_BACKSPACE)
+	key(KEY_ENTER)
+	check(g.screen=="fight" and g.arena==g.Arena.SWARM and g.wave_index==0,"restart campaign from lobby")
 
 func run():
 	root.add_child(g)

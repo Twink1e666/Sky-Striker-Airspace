@@ -1,4 +1,4 @@
-extends "res://front.gd"
+extends "res://azalea.gd"
 
 # Each lesson uses a disposable loadout. Campaign progress never changes the player's deck.
 const LESSONS=[

@@ -41,13 +41,23 @@ func place(at):
 	spawn_drone(p,p,"fan",DUMMY_HP,mobs.size(),0.)
 	mobs.back().fire=INF
 
+func lab_kind():
+	if arena==Arena.AZALEA: return 3 if phase==1 else 4
+	return {Arena.ZEKE:1,Arena.HAMP:2}.get(arena,0)
+
 func start_lab(kind=0):
 	var stay_open=lab and console_open
 	var f=kit.form if lab else 0
 	var loadout=kit.hand.duplicate() if lab else [2,3,9]
 	var mounts=kit.mounts.duplicate() if lab else Kit.MOUNT.duplicate()
 	var b=melee if lab else false
-	if kind==2: launch_hamp()
+	if kind in [3,4]:
+		launch_azalea()
+		if kind==4:
+			boss=az_end
+			az_transform()
+			az_set("rest",.7)
+	elif kind==2: launch_hamp()
 	else:
 		begin()
 		arena=Arena.SWARM
@@ -116,7 +126,7 @@ func _input(event):
 			manual_step=true
 			return
 		if key==KEY_R:
-			start_lab(1 if arena==Arena.ZEKE else (2 if arena==Arena.HAMP else 0))
+			start_lab(lab_kind())
 			return
 		if mouse==3 and arena==Arena.SWARM and not menu:
 			if event.shift_pressed:
@@ -129,6 +139,16 @@ func _input(event):
 	super(event)
 
 func run_option(id):
+	if id>=53 and id<53+AZ_MOVES.size():
+		var move=AZ_MOVES.keys()[id-53]
+		var first=move in ["cut","rush"] or (move in ["fan","lotus"] and phase==1)
+		start_lab(3 if first else 4)
+		az_practice=true
+		pos=Vector2(483,417)
+		boss=pos+Vector2(164 if move in ["orbit","cut"] else 416,0)
+		az_previous=move
+		az_warn(move)
+		return
 	if id<5: fit(id)
 	elif id<9: slot=id-5
 	elif id<22:
@@ -187,12 +207,19 @@ func run_option(id):
 			46: supply=100
 			47: kit.grave.clear()
 			49: stop_regen=not stop_regen
+			51: start_lab(3)
+			52: start_lab(4)
 			50:
 				if arena==Arena.HAMP:
 					start_lab(2)
 					start_columns()
 			48:
-				if arena==Arena.ZEKE:
+				if arena==Arena.AZALEA:
+					start_lab(3)
+					boss=az_end
+					boss_hp=AZ_LIMIT
+					az_transform()
+				elif arena==Arena.ZEKE:
 					start_lab(1)
 					start_move("scissor")
 				elif arena==Arena.HAMP:
@@ -276,7 +303,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 
 func finish_battle():
 	if lab and (boss_hp<=0 or hp<=0):
-		start_lab(1 if arena==Arena.ZEKE else 2)
+		start_lab(lab_kind())
 		console_open=true
 		return
 	super()
@@ -343,9 +370,16 @@ func _draw():
 		option(i+23,154+i%6*189,382+floori(i/6.)*50,179,texts[i],lit)
 	option(46,721,532,179,"补给充满")
 	option(47,910,532,179,"清空墓地")
-	option(48,1099,532,179,"重演交叉斩" if arena==Arena.ZEKE else ("重演落弹" if arena==Arena.HAMP else "解除策反"))
-	label(155,624,"A    导弹 / 火焰刀波 / 水炮 / 飞拳       B    激光 / 爆炎十字 / 回旋水刃 / 延伸重拳",18,ICE)
+	option(48,1099,532,179,"重演节制换装" if arena==Arena.AZALEA else "重演交叉斩" if arena==Arena.ZEKE else ("重演落弹" if arena==Arena.HAMP else "解除策反"))
+	if arena==Arena.AZALEA:
+		label(155,615,"重演招式",17,AZ_VIOLET)
+		for j in AZ_MOVES.size():
+			var move=AZ_MOVES.keys()[j]
+			option(53+j,250+j*103,588,98,AZ_MOVES[move],az_move==move)
+	else: label(155,624,"A    导弹 / 火焰刀波 / 水炮 / 飞拳       B    激光 / 爆炎十字 / 回旋水刃 / 延伸重拳",18,ICE)
 	label(155,658,"P 暂停后按句号逐帧推进      R 重置对局      重演招式将重置首领      训练不影响主线进度",16,DIM)
-	if arena==Arena.HAMP: option(50,717,690,226,"重演纵向连射")
+	option(51,401,690,166,"模拟阿泽莉亚",arena==Arena.AZALEA and phase==1)
+	option(52,578,690,166,"模拟节制",arena==Arena.AZALEA and phase==2)
+	if arena==Arena.HAMP: option(50,755,690,198,"重演纵向连射")
 	option(45,154,690,234,"返回大厅")
 	option(44,964,690,317,"F1    /    开始或继续训练",true)

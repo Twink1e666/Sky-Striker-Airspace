@@ -788,7 +788,9 @@ func ordnance():
 			for m in mobs:
 				if m.ally<=0 and m.hp>0: draw_stamp(m,m.p+Vector2(-39,-26))
 			if arena!=Arena.SWARM and boss_hp>0:
-				draw_stamp(boss_mark,boss+Vector2(-69,-66) if arena==Arena.ZEKE else boss+Vector2(-105,-80))
+				var corner=Vector2(-69,-66) if arena==Arena.ZEKE else Vector2(-105,-80)
+				if arena==Arena.AZALEA: corner=Vector2(-68,-85) if phase==1 else Vector2(-85,-115)
+				draw_stamp(boss_mark,boss+corner)
 		for s in shots:
 			if s.hostile!=hostile: continue
 			if s.has("palette"):

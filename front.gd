@@ -405,7 +405,7 @@ var trace_end=Vector2.ZERO
 func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shooter=-1):
 	var before=boss_hp
 	super(dmg,poise,ignore,hit_y,fire_hit,source,shooter)
-	if arena not in [Arena.ZEKE,Arena.HAMP] or boss_hp>=before: return
+	if arena not in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA] or boss_hp>=before: return
 	var attacker=kit.form if shooter<0 else shooter
 	if attacker!=read_form:
 		read_damage=0

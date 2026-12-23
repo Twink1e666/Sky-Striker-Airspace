@@ -66,12 +66,24 @@ func cue(id):
 	p.play()
 
 const SCORE=[preload("res://score/phase1.ogg"),preload("res://score/phase2.ogg"),preload("res://score/phase3.ogg")]
+# The two supplied menu recordings differ in mean level by 13 dB.
+const MENU_MUSIC=[preload("res://score/lobby.ogg"),preload("res://score/twins.ogg")]
+const MENU_DB=[1.,-12.]
+var menus=[]
+var menu_gain=[0.,0.]
 var channels=[]
 var gains=[0.0,0.0,0.0]
 var music_off=false
 var music_stage=0
 
 func setup_score():
+	for track in MENU_MUSIC:
+		track.loop=true
+		var player=AudioStreamPlayer.new()
+		player.stream=track
+		player.volume_db=-80
+		add_child(player)
+		menus.append(player)
 	for stream in SCORE:
 		# tests/score.py has mixed these first 1.2 seconds into each tail.
 		stream.loop=true
@@ -82,7 +94,20 @@ func setup_score():
 		add_child(p)
 		channels.append(p)
 
+func menu_step(screen,dt):
+	var target=1 if screen=="twins" else (0 if screen in ["ready","build","collection"] else -1)
+	for i in menus.size():
+		var p=menus[i]
+		var active=i==target
+		if active and not (muted or music_off) and not p.playing: p.play()
+		menu_gain[i]=move_toward(menu_gain[i],1. if active else 0.,dt/.55)
+		var gain=sin(menu_gain[i]*PI*.5)
+		p.volume_db=-80 if muted or music_off else MENU_DB[i]+linear_to_db(maxf(gain,.00001))-(8. if intro.playing else 0.)
+		if not active and menu_gain[i]<=0. and p.playing: p.stop()
+
 func reset_score():
+	menu_gain.fill(0.)
+	for p in menus: p.stop()
 	music_stage=0
 	gains.fill(0.0)
 	for p in channels:

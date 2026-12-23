@@ -71,7 +71,7 @@ func announce_route(title):
 func local_blast(at,radius,damage,poise,color):
 	for m in mobs:
 		if m.ally<=0 and m.p.distance_to(at)<=radius: hit_unit(m,damage)
-	if arena in [Arena.ZEKE,Arena.HAMP] and boss.distance_to(at)<radius+ZEKE_RADIUS:
+	if arena in [Arena.ZEKE,Arena.HAMP,Arena.AZALEA] and boss.distance_to(at)<radius+fighter_radius():
 		strike(damage,poise,true,null,false,"switch")
 	fx("detonation",at,color,radius,.38)
 
