@@ -83,4 +83,5 @@ func run():
 	g.audio.reset_score()
 	g.free()
 	print("TWIN GATE ",count," failures ",errors)
+	await create_timer(.15).timeout
 	quit(1 if errors else 0)

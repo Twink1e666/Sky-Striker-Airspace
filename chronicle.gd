@@ -1,4 +1,4 @@
-extends "res://sortie_art.gd"
+extends "res://malice.gd"
 
 const BACK_BUTTON=Rect2(1193,39,170,47)
 const LAUNCH_BUTTON=Rect2(1054,675,308,68)
@@ -24,7 +24,6 @@ func lobby_score():
 
 func choose_home(i):
 	selected=0
-	if i==3: return
 	audio.cue("select")
 	match i:
 		0:
@@ -38,6 +37,7 @@ func choose_home(i):
 		2:
 			focus_stage=0
 			screen="raid"
+		3: train(0)
 
 func stage_rect(i):
 	return Rect2(74,128+i*76,433,66)
@@ -87,6 +87,12 @@ func _input(event):
 	var p=event.position if event is InputEventMouse else Vector2(-10,-10)
 	var confirm=key in [KEY_ENTER,KEY_KP_ENTER]
 	if screen=="ready" and not drawer and not preview_form and not preview:
+		if mouse==1 and AVATAR.has_point(p):
+			if roze_available():
+				roze_selected=not roze_selected
+				save_log()
+				audio.cue("select")
+			return
 		if key==KEY_F2:
 			choose_home(2)
 			return
@@ -150,7 +156,7 @@ func _draw():
 	if screen in ["route","records","raid"]:
 		material.set_shader_parameter("clock",real_t)
 		reset_view()
-		backdrop(FORMS_ART[0],42,WHITE)
+		lobby_art()
 		box(0,0,1440,810,Color("040c20df"))
 		menu_header()
 		if screen=="records": record_screen()
@@ -311,6 +317,7 @@ func intro():
 	headline(947,364,"EASY" if easy_mode else "HARD",18,EASY_TINT if easy_mode else HARD_TINT)
 	if win and not took_hit: label(1040,363,"◆   无伤",19,GOLD)
 	if win and story:
+		if chapter==Stage.ZEKE: label(268,494,"已解锁露世支援    /    点击大厅左上角头像更换支援",17,MINT)
 		for j in 2: label(268,422+j*36,STORY[chapter][3+j],19,WHITE,912)
 	else:
 		label(268,433,"用时 %.1f 秒      换装 %d 次      魔法 %d 次      失衡 %d 次"%[t,summary.swaps,summary.hands+summary.mounts,summary.breaks],21,ICE)

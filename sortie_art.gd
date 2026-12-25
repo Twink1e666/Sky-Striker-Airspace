@@ -455,3 +455,143 @@ func draw_seals():
 		box(p.x-46,p.y-62,92,11,INK)
 		box(p.x-44,p.y-60,88*clampf(node.hp/node.max_hp,0,1),7,c)
 		for j in 3: box(p.x-22+22*j,p.y-60,2,7,INK)
+
+
+# Player-only strips. Pins are the centre of mass, not the bounding-box centre.
+const RED_SUPPORT=preload("res://art/roze_support.png")
+const BLACK_SUPPORT=preload("res://art/zeke_support.png")
+const ROZE_PIN=[Vector2(255,203),Vector2(792,195),Vector2(1274,232),
+	Vector2(246,747),Vector2(734,739),Vector2(1271,742)]
+const TAIL_ZONE=[Rect2(9,4,230,209),Rect2(532,60,221,164),Rect2(1049,39,229,155),
+	Rect2(97,514,151,196),Rect2(502,555,202,202),Rect2(1085,553,192,213)]
+const ZEKE_PIN=[Vector2(279,216),Vector2(750,230),Vector2(1274,235),Vector2(232,733),Vector2(739,732)]
+const ZEKE_CELS=[Rect2(2,2,508,507),Rect2(516,2,448,507),Rect2(980,2,555,507),
+	Rect2(2,514,505,508),Rect2(511,514,516,508)]
+const BIT_RECT=Rect2(1146,666,289,198)
+const MAGENTA=Color("ff389c")
+
+func attack_pose(armor,u,guard,rush,charge):
+	if rush: return 2
+	if guard or roze.launch>0: return 4 if armor else 5
+	if charge: return 1
+	if u<1:
+		if armor and not melee and u>.5: return 4 if u<.87 else 0
+		var reverse=swing_dir>0
+		if u<.24: return 3 if reverse else 1
+		if u<.48: return 2
+		if u<.82: return (1 if armor else 4) if reverse else 3
+		return 0
+	if roze.entry>.22: return 4 if armor else 2
+	if slipstream.length()>230 and slipstream.dot(aim())>95: return 2
+	return 0
+
+func roze_body(at,bank,u,guard,dash,charge):
+	var armor=kit.form==2
+	var rush=dash or not roze.dash_attack.is_empty()
+	var frame=attack_pose(armor,u,guard,rush,charge)
+	var pin=ZEKE_PIN[frame] if armor else ROZE_PIN[frame]
+	var src=ZEKE_CELS[frame] if armor else Rect2((frame%3)*512,int(frame>=3)*512,512,512)
+	var zoom=.341 if armor else .295
+	var jet_color=GOLD if armor else MAGENTA
+	var tilt=bank-.18*charge
+	if u<1 and not rush:
+		tilt+=swing_dir*.25*sin(TAU*u)
+		at.x+=19.*sin(PI*u)
+	if frame==4 and armor: at.x-=11.*sin(PI*maxf(0.,u-.5)*2.)
+	var enter=roze.entry/.52
+	if enter>0:
+		tilt-=.28*enter
+		at.x-=52.*enter*enter
+	var base=pose_basis*Transform2D(tilt,at)
+	var hot=Color("ff9da1") if cd("hurt") and int(t*18)%2 else Color.WHITE
+	var tex=BLACK_SUPPORT if armor else RED_SUPPORT
+	var dst=Rect2(src.position-pin,src.size)
+	if rush or enter>.62:
+		var direction=dash_dir if dash else pose_basis.x
+		for i in [3,2,1]:
+			draw_set_transform(base.origin-direction*27.*i,base.get_rotation(),base.get_scale()*zoom)
+			draw_texture_rect_region(tex,dst,src,Color(MAGENTA,.33-i*.083))
+	if armor:
+		# The vent moves with the skirts as they sweep back into boost position.
+		var vent=[Vector2(-20,29),Vector2(-24,25),Vector2(-35,12),Vector2(-19,25),Vector2(-16,27)][frame]
+		draw_set_transform_matrix(base*Transform2D(-.27 if frame==2 else -1.28,vent))
+		jet(Vector2.ZERO,GOLD,94. if rush else 32.+6.*sin(t*7.),10.,t)
+		draw_set_transform_matrix(base.scaled_local(Vector2.ONE*zoom))
+		draw_texture_rect_region(tex,dst,src,hot)
+		draw_set_transform_matrix(base)
+		plasma(4,vent,41+12.*sin(t*7.),26,GOLD)
+		if frame==4 and u<1: plasma(4,Vector2(95,-18),95,43,MAGENTA)
+	else:
+		var air=base.basis_xform_inv(slipstream*1.26-tip_lag*.26)
+		wind_sprite(base,60+frame,tex,src,pin,zoom,hot,[TAIL_ZONE[frame]],air,19.)
+	if charge>0 or rush:
+		draw_set_transform_matrix(base)
+		var tip=Vector2(83,-7) if frame==2 else (Vector2(36,-74) if armor else Vector2(-70,-15))
+		plasma(4,tip,92 if rush else 71*charge,54,jet_color)
+		if rush: plasma(1,Vector2(1,-4),253,22,MAGENTA)
+		if charge: ring(Vector2.ZERO,83 if armor else 73,MAGENTA,2,-PI/2,-PI/2+TAU*charge)
+	pose_transform()
+
+func escort_art(i,now):
+	var at=support.bees[i]
+	if at==Vector2.ZERO: return
+	var pulse=support.flash[i]/.17
+	var a=aim().angle()+.08*sin(6.*now+i)
+	if support.dash_attack: a=support.dash_attack.axis.angle()
+	if support.fusion: a=support.barrel.angle()+(i-1)*.43*support.fusion
+	if support.disabled:
+		var remain=support.disabled
+		if remain<9.54 and remain>.6: return
+		if remain>9.54: a+=(10.-remain)*10.
+		else: a+=remain*5.
+	if not kit.form: a=(at-pos).angle()
+	var opacity=1.
+	if support.disabled: opacity=maxf(smoothstep(9.54,9.94,support.disabled),1.-smoothstep(.24,.6,support.disabled))
+	draw_set_transform(at,a,Vector2.ONE*(.35+.65*opacity))
+	jet(Vector2(-9,0),GOLD,24.+pulse*25.,5.,now)
+	var zoom=.155+.014*sin(i+now*4.)
+	draw_texture_rect_region(BLACK_SUPPORT,Rect2((BIT_RECT.position-Vector2(1314,764))*zoom,BIT_RECT.size*zoom),BIT_RECT,Color(WHITE,opacity))
+	plasma(4,Vector2(6,0),15.+pulse*50.,12.+pulse*27.,MAGENTA)
+	if pulse>0: plasma(1,Vector2(24,0),65.*pulse,11.,GOLD)
+	reset_view()
+
+func fighter(now):
+	super(now)
+	if support and (support.flight_order() or (roze and (kit.form==2 or roze.launch>0))): draw_escorts(now)
+	if not roze: return
+	if roze.entry>0:
+		var u=1.-roze.entry/.52
+		var glow=Color(MAGENTA,sin(PI*u))
+		draw_set_transform(pos,roze.entry_axis.angle())
+		plasma(1,Vector2(-70,0),436*(1.-u),42,glow)
+		for i in 3:
+			var angle=i*TAU/3.+u*1.45
+			draw_arc(Vector2.ZERO,125.-55.*u,angle,angle+1.52,18,glow,2.,true)
+		reset_view()
+	if roze.barrier>0 or roze.ward:
+		var c=Color("ff72bc") if roze.ward else Color("ffd669",.38+.6*roze.barrier/1500.)
+		plasma(23,pos,212,212,c)
+		if roze.barrier: ring(pos,98,c,2,-PI/2,-PI/2+TAU*roze.barrier/1500.)
+
+func draw_escorts(now):
+	for i in 3: escort_art(i,now)
+	if support.fusion:
+		var k=1.-support.fusion/3.
+		var at=support.hub
+		var dir=support.barrel
+		draw_dashed_line(at,at+dir*1750.,Color("ec8fff8a"),1.7,15.)
+		for j in 3:
+			var a=TAU*j/3.+now*4.
+			ring(at,105.-k*58.,payload.VOID,3.,a,a+1.67)
+		for j in 51:
+			var u=fposmod(j*.35+now*.92,1.)
+			disc(at+Vector2.from_angle(j*2.4+u)*((1.-u)*116.),1.+u*3.,Color(payload.VOID,u))
+		plasma(4,at,156.*k,156.*k,payload.VOID)
+		disc(at,26.*k,INK)
+		ring(at,31.,WHITE,2.2,-PI/2,-PI/2+k*TAU)
+		mid(at.x,at.y+6,"%.1f"%support.fusion,15)
+		var target=payload.highest(self)
+		if target!=null:
+			for j in 4:
+				var a=now*2.+j*PI*.5
+				ring(target,94.-k*42.,Color("e198ff"),3.,a,a+.77)

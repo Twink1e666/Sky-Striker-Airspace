@@ -26,6 +26,9 @@ func begin(use_preview=false):
 
 func _input(event):
 	if arena!=Arena.LEGACY and screen=="fight" and event is InputEventKey and event.pressed and not event.echo and cutin_left<=0:
+		if support and menu in ["","wheel"] and event.keycode in [KEY_0,KEY_KP_0,KEY_5,KEY_KP_5]:
+			request_support(event.keycode in [KEY_5,KEY_KP_5])
+			return
 		if event.keycode in [KEY_0,KEY_KP_0] and menu=="wheel":
 			release_frame()
 			return
@@ -42,9 +45,15 @@ func _input(event):
 			return
 	super(event)
 
+func request_support(zeke=false,automatic=false):
+	super(zeke,automatic)
+	if roze: reservoir=0
+
 func release_frame():
 	if not kit.form or kit.swap_cd>0 or cd("stun"): return
 	close_select()
+	if support: return
+	if kit.form==3: payload.leave_water(self)
 	kit.equip(0)
 	reservoir=0
 	lunge=0
@@ -76,10 +85,10 @@ func local_blast(at,radius,damage,poise,color):
 	fx("detonation",at,color,radius,.38)
 
 func change_form(f,immediate=false):
-	var old=kit.form
+	var old=0 if roze else kit.form
 	var stored=reservoir
 	super(f,immediate)
-	if arena==Arena.LEGACY or kit.form==old: return
+	if arena==Arena.LEGACY or roze or kit.form==old: return
 	reservoir=0
 	if cd("cascade"): kit.start_swap_cooldown(1.24)
 	if not old: return
@@ -156,6 +165,9 @@ func cut_contact():
 		if kit.form==4: apply_stagger(75)
 
 func cast(i):
+	if i==3 and special_mount():
+		super(i)
+		return
 	var id=kit.mounts[kit.form] if i==3 else kit.hand[i]
 	var uses=summary.mounts+summary.hands
 	var boosted=kit.grave.size()>=3 or extra_charge
@@ -172,7 +184,7 @@ func cast(i):
 		4:
 			if kit.form==1: timers.free_dash=3
 		5:
-			if kit.form==2: timers.blaze=maxf(cd("blaze"),2.)
+			if flame_frame(): timers.blaze=maxf(cd("blaze"),2.)
 			if kit.form==1: timers.free_dash=3
 		8:
 			if kit.form==1: timers.slip=2.2

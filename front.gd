@@ -250,7 +250,7 @@ func swarm_step(dt):
 	wave_alive=reserve
 	for m in mobs:
 		if m.hp<=0:
-			fx("burst",m.p,Color("ff9950"),78,.34)
+			wreck(m,Color("ff9950"),78,.34)
 			gain_supply(3)
 		elif m.ally<=0: wave_alive+=1
 	mobs=mobs.filter(func(m):return m.hp>0)
@@ -380,7 +380,7 @@ func pods_step(dt):
 			p.warn=false
 	for p in mobs:
 		if p.hp<=0:
-			fx("burst",p.p,Color("ffaf59"),129,.38)
+			wreck(p,Color("ffaf59"),129,.38)
 			if p.role=="pod":
 				apply_stagger(220)
 				gain_supply(10)
@@ -954,7 +954,7 @@ func update_mobs(dt):
 	squad_step(dt)
 	for m in mobs:
 		if m.hp<=0:
-			fx("burst",m.p,Color("ff9950"),82,.32)
+			wreck(m,Color("ff9950"),82,.32)
 			gain_supply(4)
 	mobs=mobs.filter(func(m):return m.hp>0)
 

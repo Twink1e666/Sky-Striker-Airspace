@@ -44,6 +44,7 @@ var lock := [0.0,0.0,0.0,0.0,0.0]
 var mount_cd := lock.duplicate()
 var mode_b=false
 var form := 0
+var guest := false
 var swap_cd := 0.0
 var sortie=false
 const RECHARGE=[0.,13.,17.,15.,16.]
@@ -97,7 +98,7 @@ func unlock():
 	swap_cd = 0.0
 
 func blocked(f):
-	if f == form: return "已装备"
+	if f == form and not guest: return "已装备"
 	if stock[f] == 0 and not sortie: return "需回收"
 	if maxf(swap_cd,lock[f]) > 0: return "%.1f 秒" % maxf(swap_cd,lock[f])
 	return ""
@@ -106,12 +107,20 @@ func start_swap_cooldown(seconds):
 	swap_duration=seconds
 	swap_cd=seconds
 
+# A support loadout can use a familiar weapon slot without owning a hangar copy.
+func equip_support(f):
+	if not guest and form: equip(0)
+	guest=true
+	form=f
+	mode_b=false
+
 func equip(f):
-	if form:
+	if form and not guest:
 		used[form] += 1
 		lock[form] = RECHARGE[form] if sortie else DELAY[form]
 	if f:
 		stock[f] -= 1
+	guest=false
 	form = f
 	mode_b=f==2
 	start_swap_cooldown((1.55 if grave.size()>=9 else 1.8) if sortie else (2.4 if grave.size()>=9 else 3.0))
@@ -128,7 +137,7 @@ func valid(counts):
 	for i in CARDS.size():
 		if all_cards.count(i) != counts[i]: return false
 	for f in range(1,5):
-		if stock[f] + used[f] + int(form==f) != STOCK[f] or stock[f] < 0: return false
+		if stock[f] + used[f] + int(not guest and form==f) != STOCK[f] or stock[f] < 0: return false
 	return true
 
 

@@ -19,7 +19,55 @@ float turbulence(vec2 p){
 }
 #include "res://deployment.gdshaderinc"
 void fragment(){
-	if(UV.x>=45.9){
+	if(UV.x>=51.9){
+		// The beam has a dark spine, twisting braid and two turbulent filaments.
+		vec2 p=UV-vec2(52.,0.);
+		float y=abs(p.y*2.-1.);
+		float n=turbulence(vec2(p.x*33.-clock*19.,p.y*6.));
+		float edge=abs(y-.7-(n-.5)*.24);
+		float glow=exp(-edge*22.);
+		float braid=exp(-abs(y-.61*abs(sin(p.x*32.-clock*18.)))*52.);
+		vec3 c=mix(vec3(.028,.0,.069),vec3(.41,.025,.8),y*y+.22*n);
+		c+=glow*vec3(1.,.63,1.)+.32*braid*vec3(.69,.11,.97);
+		COLOR=vec4(c,ink.a*(1.-smoothstep(.69,1.,y)));
+	}else if(UV.x>=49.9){
+		vec2 p=(UV-vec2(50.,0.))*2.-1.;
+		float r=length(p);
+		float ang=atan(p.y,p.x);
+		float k=ang+clock*3.+r*13.;
+		float n=turbulence(vec2(cos(k),sin(k))*4.+r*12.);
+		float gas=exp(-abs(r-.53)*7.)*n*1.64;
+		float rim=exp(-abs(r-.49)*88.);
+		vec3 c=vec3(.45,.045,1.)*gas+vec3(1.,.65,.97)*rim;
+		c+=vec3(.31,.01,.44)*exp(-abs(r-.72)*20.)*n;
+		c*=smoothstep(.452,.49,r);
+		COLOR=vec4(c,ink.a*min(1.,(1.-smoothstep(.49,.57,r))+gas+rim)*(1.-smoothstep(.75,1.,r)));
+	}else if(UV.x>=47.9){
+		// Through the looking glass: flooded chessboard and falling encrypted files.
+		vec2 uv=UV-vec2(48.,0.);
+		vec2 p=uv-.5;
+		p.x*=1.79;
+		float haze=turbulence(vec2(2.3*p.x+clock*.03,3.*p.y)+.6);
+		vec3 color=mix(vec3(.018,.012,.063),vec3(.147,.068,.237),haze);
+		float a=exp(-abs(p.y-.126)*7.);
+		color+=ink.rgb*a*(.125+.22*haze);
+		vec2 wall=p*vec2(8.,6.);
+		wall=vec2(wall.x+wall.y,wall.x-wall.y);
+		color+=vec3(.042,.014,.051)*(1.-step(1.,mod(floor(wall.x)+floor(wall.y),2.)));
+		vec2 data=vec2(uv.x*107.,uv.y*76.);
+		data.y-=clock*(1.+4.*hash2(vec2(floor(data.x),5.)));
+		color+=ink.rgb*step(.959,hash2(floor(data)))*.16*step(fract(data.y),.51);
+		float h=max(.001,p.y-.124);
+		vec2 plane=vec2(p.x/h*1.5,.94/h+clock*.38);
+		float aa=min(.49,fwidth(plane.y)*.39);
+		vec2 tile=smoothstep(vec2(.5-aa),vec2(.5+aa),fract(plane*.5));
+		float board=abs(tile.x-tile.y);
+		vec3 floor_col=mix(vec3(.046,.012,.087),vec3(.18,.089,.265),board);
+		floor_col+=ink.rgb*(a*.45+.11*exp(-abs(p.x-.36)*5.));
+		color=mix(color,floor_col,smoothstep(.0,.11,h));
+		color+=ink.rgb*.19*exp(-h*21.)*step(.124,p.y);
+		COLOR=vec4(color*(1.-.46*dot(p,p)),1.);
+	}else if(UV.x>=45.9){
 		// Project the honeycomb across a curved barrier, leaving the reactor visible.
 		vec2 p=((UV-vec2(46.,0.))*2.-1.)*1.09;
 		float r=length(p);

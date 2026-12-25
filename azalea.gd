@@ -179,7 +179,7 @@ func az_wing_step(dt):
 	squad_step(dt)
 	for m in mobs:
 		if m.hp<=0:
-			fx("burst",m.p,Color("ffa852"),76,.29)
+			wreck(m,Color("ffa852"),76,.29)
 			gain_supply(4)
 	mobs=mobs.filter(func(m):return m.hp>0)
 

@@ -56,6 +56,12 @@ const MARK_HEAL=15.
 const MARK_WEAKEN_TIME=3.
 const LASER_MAX=1.1
 var boss_mark={}
+var payload=preload("res://ordnance_system.gd").new()
+const SUPPORT_TILE=Rect2(987,157,234,121)
+const ZEKE_TILE=Rect2(987,528,234,121)
+
+func rejects(_source): return false
+
 var resisted_form=-1
 var burns=[]
 var spraying=false
@@ -147,6 +153,24 @@ const DIRECT_FIRE=2.
 const SPRAY_DAMAGE=201.*DIRECT_FIRE
 const FIELD_RIGHT=1389.
 var easy_mode=false
+const Rig=preload("res://roze_rig.gd")
+var roze_selected=false
+# support = equipped rescue option; roze = currently on the field.
+var support=null
+var roze=null
+
+func frame_name(f):
+	return Rig.NAMES.get(f,Kit.FORMS[f]) if roze else Kit.FORMS[f]
+
+func frame_tint(f):
+	return Color(Rig.HUES.get(f,Kit.TINT[f]) if roze else Kit.TINT[f])
+
+func special_mount():
+	return roze!=null
+
+func flame_frame():
+	return not roze and kit.form==2
+
 
 # The campaign enables this only for eligible boss encounters.
 func easy_boss():
@@ -236,6 +260,9 @@ func _ready():
 	set_process_input(true)
 
 func begin(use_preview=false):
+	support=Rig.new() if roze_selected else null
+	payload=preload("res://ordnance_system.gd").new()
+	roze=null
 	core_seals.clear()
 	audio.stop_intro()
 	arena=Arena.LEGACY
@@ -316,7 +343,6 @@ func begin(use_preview=false):
 	skill_id=-1
 	timers.clear()
 	screen = "fight"
-	audio.cue("equip")
 	say("接敌  /  鼠标瞄准    每斩发射刀波",2.8)
 
 func prepare():
@@ -396,8 +422,10 @@ func _input(event):
 		if key==KEY_BACKSPACE: counts = Kit.DEFAULT.duplicate()
 		for i in Kit.CARDS.size():
 			if build_rect(i).has_point(p):
+				var old_count=counts[i]
 				if mouse==2: counts[i]=maxi(0,counts[i]-1)
 				if mouse==1 and counts.reduce(func(a,b):return a+b)<20: counts[i]=mini(3,counts[i]+1)
+				if old_count!=counts[i]: audio.cue("draw" if mouse==1 else "remove")
 		return
 	if screen!="fight":
 		if screen=="pause":
@@ -424,7 +452,10 @@ func _input(event):
 			cancel_menu()
 		elif menu=="wheel":
 			var f = MODES.find(key)+1
-			if mouse==1: f = wheel_pick(p)
+			if support and mouse==1 and (SUPPORT_TILE.has_point(event.position) or ZEKE_TILE.has_point(event.position)):
+				request_support(ZEKE_TILE.has_point(event.position))
+				return
+			if mouse==1: f = wheel_pick(event.position)
 			if f: change_form(f)
 		elif mouse==1:
 			for i in choices.size():
@@ -444,8 +475,9 @@ func _input(event):
 	elif key in HAND_KEYS:
 		cast(HAND_KEYS.find(key))
 	elif key in [KEY_CAPSLOCK,KEY_X]:
+		if roze and roze.dash_attack: return
 		if kit.form==0:
-			say("零衣每斩发射刀波")
+			say(frame_name(0)+"每斩发射刀波")
 		else:
 			cancel_trigger()
 			melee=not melee
@@ -456,7 +488,7 @@ func _input(event):
 			hold_time=-1
 			chain=""
 			timers.attack=minf(cd("attack"),0.07)
-			audio.cue("select")
+			audio.cue("switch")
 	elif key==KEY_SPACE:
 		evade(direction())
 	elif key==KEY_E and guard_time==0 and not cd("stun"):
@@ -464,7 +496,7 @@ func _input(event):
 			timers.parry=0.25 if kit.form==3 else 0.15
 			timers.parry_lock=0.52
 	elif mouse==2:
-		if not melee and kit.form in [1,2,4]:
+		if not melee and kit.form in [1,2,4] and not (roze and kit.form==2):
 			if kit.form==2:
 				spraying=energy>0
 				spray_tick=.1
@@ -487,13 +519,18 @@ func _input(event):
 	elif event is InputEventMouseButton and not event.pressed and event.button_index==2:
 		if hold_time>=0:
 			# Keep the release time in the input buffer, including a release during recoil.
-			if kit.form==1 and melee: queue_attack(true,minf(hold_time,LASER_MAX))
+			if roze and kit.form==2 and not melee: queue_attack(true,minf(hold_time,1.1) if hold_time>=.55 else false)
+			elif kit.form==1 and melee: queue_attack(true,minf(hold_time,LASER_MAX))
 			else: queue_attack(true,hold_time>=.55)
 		cancel_trigger()
 	elif mouse==1:
 		queue_attack(false,false)
 
+func bonus_dash():
+	return roze and kit.form==2 and cd("dash_cd") and roze.extra<(2 if roze.sealed.size()>=2 else 1)
+
 func dash_price():
+	if bonus_dash(): return 0
 	# Ignore floating point residue when a frame ends exactly on the cooldown.
 	return maxi(0,ceili(cd("dash_cd")*DASH_EN_PER_SECOND-.00001))
 
@@ -503,6 +540,9 @@ func evade(dir):
 	if energy<cost:
 		say("提前闪避需要 %d EN"%cost,.55)
 		return
+	if roze and kit.form==2:
+		if cd("dash") or roze.dash_attack: return
+		roze.extra=roze.extra+1 if bonus_dash() else 0
 	energy-=cost
 	timers.evaded=0.
 	cancel_trigger()
@@ -612,17 +652,63 @@ func select_item(id,prefer_frame=false):
 				kit.lock[id]=0
 				kit.swap_cd=0
 				say("整备完成   /   按 Q 换装")
-	audio.cue("select")
+	audio.cue("equip" if kind=="recover_form" else "draw")
+
+func request_support(zeke=false,automatic=false):
+	if not support or hp<=0 or (not automatic and cd("stun")): return
+	if zeke:
+		if roze and kit.form==2: return
+		if not roze or support.links<2:
+			say("先按 0 召唤露世  /  需要 LINK ×2")
+			return
+	elif not automatic:
+		if support.cooldown>0:
+			say("露世支援  /  %.1f 秒"%support.cooldown)
+			return
+		if roze and kit.form==0:
+			say("露世已出战  /  按 5 换装泽克")
+			return
+	var first=not support.called
+	if kit.form==3: payload.leave_water(self)
+	roze=support
+	kit.equip_support(2 if zeke else 0)
+	roze.enter(self,zeke)
+	close_select()
+	queued_cut.clear()
+	pending_attack.clear()
+	chain=""
+	ignition=0.
+	lunge=0.
+	guarding=false
+	spinning=false
+	double_cut=false
+	for id in ["attack","kick","volley","swing","skill","dash","dash_cd","tether","winch","combo_fx","block_glow","recoil","hurt","stun","relay"]:
+		timers[id]=0.
+	reset_weapon()
+	summary.swaps+=1
+	if first:
+		hp=MAX_HP
+		clear_hostile()
+		last_loss=0.
+		timers.loss=0.
+	timers.inv=maxf(cd("inv"),2.5 if automatic else .48)
+	timers.swap_fx=.48
+	audio.cue("chain" if zeke else "switch")
+	say("泽克  /  LINK −1" if zeke else ("露世支援  /  生命全满  ·  LINK +1" if first else "露世支援  /  LINK +1"))
 
 func change_form(f, immediate=false):
-	if f<=0 or f>=5 or kit.stock[f]==0 or kit.form==f:
+	if f<=0 or f>=5 or kit.stock[f]==0 or (not roze and kit.form==f):
 		if f>0 and f<5: say(Kit.FORMS[f]+"  /  "+kit.blocked(f))
 		return
 	if not immediate and kit.blocked(f)!="":
 		say(Kit.FORMS[f]+"  /  "+kit.blocked(f))
 		return
+	var old=0 if roze else kit.form
+	if old==3: payload.leave_water(self)
+	if roze:
+		roze.leave()
+		roze=null
 	close_select()
-	var old=kit.form
 	queued_cut.clear()
 	ignition=0
 	lunge=0
@@ -653,12 +739,12 @@ func change_form(f, immediate=false):
 	timers.volley=0.0
 	timers.block_glow=0.0
 	timers.skill=0.0
-	fx("burst",pos,Color(Kit.TINT[f]),115,0.48)
+	fx("burst",pos,frame_tint(f),115,0.48)
 	if old!=0 and (arena==Arena.LEGACY or next_swap):
 		var burst=next_swap>0
 		var base_damage=[0,585,840,510,675][f]
 		strike(base_damage+(1100 if burst else 0),125 if burst else 56,true,null,false,"switch")
-		fx("relay",boss,Color(Kit.TINT[f]),180 if burst else 100,0.46)
+		fx("relay",boss,frame_tint(f),180 if burst else 100,0.46)
 		if burst:
 			shake=8
 			hitstop=0.065
@@ -682,7 +768,8 @@ func close_combat():
 	return kit.form==0 or (melee and kit.form!=1)
 
 func mode_title():
-	if not kit.form: return "零衣  /  剑术"
+	if not kit.form: return frame_name(0)+"  /  剑术"
+	if roze and kit.form==2: return "B  穿身连斩" if melee else "A  突进齐射"
 	return (["","B  速射激光","B  爆炎十字","B  水刃回旋","B  重装拳"][kit.form] if melee else ["","A  分裂导弹","A  火焰喷射","A  水流炮","A  飞拳散射"][kit.form])
 
 func repair_frame(id=0):
@@ -760,6 +847,12 @@ func facilities(dt):
 		base_choice()
 
 func cast(i):
+	if roze and i in roze.sealed:
+		say("魔法槽封锁  /  离开泽克后恢复")
+		return
+	if i==3 and special_mount():
+		roze.mount(self)
+		return
 	if i==anchor_slot and cd("tether")>0:
 		lunge_dir=pos.direction_to(boss)
 		lunge=maxf(0,pos.distance_to(boss)-136)
@@ -914,6 +1007,9 @@ func ranged_shot(kind,p,v,damage,boost=false):
 func projectile(kind,p,v,damage,boost=false):
 	shots.append({"kind":kind,"p":p,"v":v,"damage":damage,"boost":boost,"age":0.0,"hostile":kind in ["orb","heavy","rocket","lance","crescent"],"form":kit.form,"trail":PackedVector2Array([p])})
 
+func wreck(m,color,r,duration):
+	if not m.get("erased",false): fx("burst",m.p,color,r,duration)
+
 func fx(kind,p,color,r,duration):
 	effects.append({"kind":kind,"p":p,"color":color,"r":r,"life":duration,"maxlife":duration})
 
@@ -950,6 +1046,20 @@ func mark_hit(target,at,f):
 		marks[f]=t+MARK_TIME
 		target.mark_ready[f]=t+MARK_COOLDOWN
 	var burst=applied and marks.size()==MARK_COUNT
+	var pursuit=0.
+	var pressure=0.
+	if roze and f in [0,2] and marks.has(f):
+		var key="comb" if f==0 else "fracture"
+		target[key]=1 if applied else target.get(key,0)+1
+		if target[key]>=5 or burst:
+			target[key]=0
+			if f==0:
+				pursuit=185.
+				fx("detonation",at,Color(Rig.HUES[f]),66,.24)
+			else:
+				pressure=1.5
+				pursuit=120.
+				fx("nova",at,Color(Rig.HUES[f]),62,.23)
 	var wind=mark_weight(marks,1,f,burst)
 	var fire=mark_weight(marks,2,f,burst)
 	var water=mark_weight(marks,3,f,burst)
@@ -960,14 +1070,14 @@ func mark_hit(target,at,f):
 		if water:
 			target.weaken_until=t+MARK_WEAKEN_TIME
 			target.weaken=water
-		fx("resonance",at,Color(Kit.TINT[f]),74,.32)
+		fx("resonance",at,frame_tint(f),74,.32)
 		effects.back().forms=marks.keys()
 		marks.clear()
 		if not cd("resound"):
 			audio.cue("chain")
 			timers.resound=.12
 		shake=maxf(shake,3.)
-	return Vector3(1.+MARK_WIND*wind,1.+MARK_FIRE*fire,MARK_TRUE_DAMAGE if burst else 0.)
+	return Vector3(1.+MARK_WIND*wind,1.+MARK_FIRE*fire+pressure,pursuit+(MARK_TRUE_DAMAGE if burst else 0.))
 
 func incoming_scale(emitter):
 	var target=boss_mark if emitter==null else emitter
@@ -1127,13 +1237,15 @@ func shoot(axis,power,heavy,charged):
 	for j in angles:
 		ranged_shot(kind,pos+axis*22,axis.rotated(j)*speed,damage*power*(.6 if f==3 and j!=0 else 1.))
 		shots.back().reward=reward
+		if f==3: shots.back().strength=power
 	audio.cue(["shot","gust","cleave","splash","punch"][f])
 
 func attack(heavy,charged):
 	if ignition>0 or cd("attack")>0 or cd("stun")>0 or guarding or menu!="" or screen!="fight": return
 	if spraying: return
 	if cd("chain")==0: chain=""
-	if not melee and kit.form==2 and heavy: return
+	if not roze and not melee and kit.form==2 and heavy: return
+	if roze and roze.dash_attack: return
 	chain+=("R" if heavy else "L")
 	timers.chain=0.93
 	var axis=aim()
@@ -1143,7 +1255,7 @@ func attack(heavy,charged):
 	var instant=close and chain=="LLR"
 	if instant: charged=true
 	var counter=cd("riposte")>0
-	var power=1.0
+	var power=payload.attack_factor(self)
 	if cd("slip")>0: power+=0.20
 	if counter:
 		power+=0.65 if cd("perfect_guard")>0 else 0.40
@@ -1160,6 +1272,9 @@ func attack(heavy,charged):
 	elif kit.form==3 and chain=="LLR" and not charged and not anchors: combo_name="扇形齐射"
 	elif counter: combo_name="精准反击" if power>=1.65 else "格挡反击"
 	timers.combo_label=0.65 if combo_name else 0
+	if roze:
+		if kit.form==2: power*=roze.boost()
+		roze.assist(self,axis)
 	var dmg = 0.0
 	if close:
 		var spin = chain=="LRL"
@@ -1171,9 +1286,13 @@ func attack(heavy,charged):
 		timers.attack=0.85 if charged else (0.59 if heavy or finish else (0.4 if chain.length()==2 else 0.35))
 		if instant: timers.attack=0.58
 		turns=1
-		double_cut=kit.form==2 and charged
+		double_cut=flame_frame() and charged
 		if kit.form==4: reach+=96
-		if kit.form==2 and heavy: dmg*=1.26
+		if flame_frame() and heavy: dmg*=1.26
+		if roze and kit.form==2:
+			dmg*=1.5 if not finish else 2.1
+			reach+=68
+			spin=false
 		if kit.form==3 and heavy:
 			spin=true
 			turns=2 if charged else 1
@@ -1193,33 +1312,42 @@ func attack(heavy,charged):
 			if absf(offset.cross(axis))<85 and gap<reach+(355 if charged else 148):
 				lunge_dir=axis
 				lunge=clampf(gap-133,0,315 if charged else 46)
+		if roze and kit.form==2 and finish and not heavy and target!=null and pos.distance_to(target)<365:
+			lunge_dir=pos.direction_to(target)
+			lunge=pos.distance_to(target)+96.
+			timers.inv=maxf(cd("inv"),.29)
+			spinning=true
+			spin=true
+			swing_reach=255
+			combo_name="穿身断空"
 		queued_cut={"damage":dmg,"heavy":heavy,"charged":charged,"finish":finish,"spin":spin,
-			"second":false,"axis":axis,"power":power,"enhanced":power>1 or cd("blaze")>0 or cd("power")>0}
+			"second":false,"axis":axis,"power":power,"surge":kit.form==3 and cd("surge")>0,"enhanced":power>1 or cd("blaze")>0 or cd("power")>0}
 	else:
-		shoot(axis,power,heavy,charged)
+		if roze and kit.form==2: roze.zeke_shot(self,axis,power,heavy,charged)
+		else: shoot(axis,power,heavy,charged)
 	if finish: chain=""
 
 func spin_tides(cut):
-	# Alternate sectors so the second pass fills gaps in the first.
-	if not cut.second: cut.tide_origin=randf_range(0.,TAU)
-	var origin=cut.tide_origin+(PI/3. if cut.second else 0.)
-	for i in 3:
-		var axis=Vector2.from_angle(origin+i*TAU/3.+randf_range(-.19,.19))
-		ranged_shot("tide",pos+axis*155.,axis*720.,TIDE_DAMAGE*cut.power)
+	var turn=randf()*TAU
+	for i in 6:
+		var axis=Vector2.from_angle(turn+(i+randf_range(-.43,.43))*TAU/6.)
+		ranged_shot("tide",pos+axis*randf_range(119.,166.),axis*randf_range(615.,783.),TIDE_DAMAGE*cut.power)
 
 func cut_contact():
 	var a=queued_cut
 	queued_cut={}
 	var reach=swing_reach
-	var dmg=a.damage*Kit.MELEE_DAMAGE[kit.form]
-	if kit.form==2:
+	if kit.form==3 and a.get("surge",false) and not a.second:
+		ranged_shot("breaker",pos,a.axis*1030.,213.*a.power)
+	var dmg=a.damage*Kit.MELEE_DAMAGE[2 if flame_frame() else kit.form]
+	if flame_frame():
 		dmg*=1+minf(0.30,kit.grave.size()*0.025)
 		if cd("broken")>0: dmg*=1.2
 	if cd("blaze")>0: dmg*=1.48
 	if cd("base")>0: dmg*=1.15
 	audio.cue(["cut","gust","cleave","splash","punch"][kit.form])
 	var contact=null
-	var explosive=kit.form==2 and a.charged
+	var explosive=flame_frame() and a.charged
 	if a.heavy or a.finish:
 		for s in shots:
 			if s.p.distance_to(pos)>reach or (not a.spin and pos.direction_to(s.p).dot(a.axis)<0.38): continue
@@ -1229,19 +1357,21 @@ func cut_contact():
 			contact=m.p
 			if explosive: ignite_enemy(m)
 			hit_unit(m,dmg)
-			fx("impact",m.p,Color(Kit.TINT[kit.form]),56,.18)
+			if kit.form==4: payload.debris(self,m.p,m,false,a.charged)
+			fx("impact",m.p,frame_tint(kit.form),56,.18)
 	var radius=fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else 91
 	if boss_targetable() and pos.distance_to(boss)<reach+radius and (a.spin or pos.direction_to(boss).dot(a.axis)>.27 or pos.distance_to(boss)<radius):
 		var strong=a.finish or a.charged
 		var poise=84 if strong else (58 if a.heavy else 24)
 		strike(dmg,poise,pierce,pos.y,cd("flame")>0,"melee")
+		if kit.form==4 and not rejects("melee"): payload.debris(self,boss,null,false,a.charged)
 		contact=boss
-		if explosive: ignite_enemy(null)
+		if explosive and not rejects("melee"): ignite_enemy(null)
 		hitstop=0.078 if strong else 0.028
 		shake=9 if strong else 4
 		timers.recoil=0.2 if strong else 0.09
 		audio.cue("impact" if strong else "clang")
-		fx("impact",boss-a.axis*55,Color(Kit.TINT[kit.form]),135 if strong else 75,0.24)
+		fx("impact",boss-a.axis*55,frame_tint(kit.form),135 if strong else 75,0.24)
 		pierce=false
 		if strong:
 			gain_supply(8)
@@ -1256,7 +1386,7 @@ func cut_contact():
 			energy+=(250. if a.charged else 120.)*HIT_REGEN
 			a.paid=true
 		if a.charged and not a.spin:
-			fx("cleave",contact,Color(Kit.TINT[kit.form]),reach,.29)
+			fx("cleave",contact,frame_tint(kit.form),reach,.29)
 			effects.back().angle=a.axis.angle()
 		if explosive:
 			fx("detonation",contact,Color("ff6927"),156,.37)
@@ -1264,7 +1394,7 @@ func cut_contact():
 				if m.ally<=0 and m.p.distance_to(contact)<156:
 					hit_unit(m,225)
 					ignite_enemy(m)
-			if boss_targetable() and boss.distance_to(contact)<156:
+			if boss_targetable() and boss.distance_to(contact)<156 and not rejects("melee"):
 				strike(225,50,false,null,false,"melee")
 				ignite_enemy(null)
 	if kit.form==3 and a.charged and a.heavy and turns==2:
@@ -1275,7 +1405,12 @@ func cut_contact():
 	if kit.form==0:
 		ranged_shot("scarlet",pos,a.axis*1240,(235 if a.charged else (155 if a.heavy or a.finish else 105))*a.power)
 		if contact==null: shots.back().reward={"amount":50 if a.charged else 20}
-	elif kit.form==2 and (a.enhanced or a.charged or a.finish or cd("blaze")>0):
+	elif roze and kit.form==2:
+		if a.charged:
+			ranged_shot("scarlet",pos,a.axis*1080,560*a.power)
+			shots.back().giant=true
+			if contact==null: shots.back().reward={"amount":50}
+	elif flame_frame() and (a.enhanced or a.charged or a.finish or cd("blaze")>0):
 		ranged_shot("flare",pos,a.axis*975,(575 if a.charged else 405)*a.power)
 		if contact==null: shots.back().reward={"amount":50 if a.charged else 20}
 	elif cd("flame")>0: ranged_shot("fire",pos,a.axis*970,157,true)
@@ -1434,6 +1569,8 @@ func enemy_damage(base,emitter=null):
 func hurt(dmg,blockable=true,push=220,emitter=null):
 	if hp<=0 or cd("hurt")>0: return
 	dmg=enemy_damage(dmg,emitter)
+	if roze and kit.form==2:
+		dmg=maxf(0.,dmg+[50,50,0,-50][roze.sealed.size()])
 	if cd("eagle")>0:
 		if cd("reflect")>0 and cd("bounce")==0:
 			strike(dmg*2.0,52,true)
@@ -1488,7 +1625,7 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		timers.inv=0.6
 		return
 	lose_health(dmg,false)
-	if not blockable and not cd("barrier_flash"):
+	if not blockable and not cd("barrier_flash") and not (roze and last_loss==0):
 		cancel_trigger()
 		pos=(pos+boss.direction_to(pos)*push).clamp(Vector2(43,125),Vector2(1389,709)) if arena!=Arena.LEGACY else Vector2(maxf(43,pos.x-push),pos.y)
 		timers.stun=0.65
@@ -1505,9 +1642,16 @@ func block_damage(dmg):
 	if damage>0: lose_health(damage,true)
 
 func lose_health(dmg,blocked):
+	if roze:
+		dmg=roze.absorb(self,dmg)
+		if dmg<=0: return
 	# Determine lethality after Shizuku's passive, before charging either energy cost.
 	var absorbed=minf(dmg,maxf(0.,energy-500.)) if kit.form==3 and melee else 0.
-	if dmg-absorbed>=hp and hp>0 and energy>=BARRIER_COST and not cd("barrier_cd"):
+	if support and not support.called and dmg-absorbed>=hp and hp>0:
+		if absorbed>0: energy-=absorbed
+		request_support(false,true)
+		return
+	if not roze and dmg-absorbed>=hp and hp>0 and energy>=BARRIER_COST and not cd("barrier_cd"):
 		energy-=BARRIER_COST
 		timers.barrier_cd=BARRIER_COOLDOWN
 		timers.barrier_flash=.8
@@ -1518,6 +1662,7 @@ func lose_health(dmg,blocked):
 		audio.cue("parry")
 		say("能量护盾抵挡致命伤  −%d EN"%BARRIER_COST,1.35)
 		return
+	if kit.form==3 and dmg>0: timers.surge=2.
 	if kit.form!=3:
 		energy-=dmg
 	elif absorbed>0:
@@ -1529,7 +1674,7 @@ func lose_health(dmg,blocked):
 	timers.loss=.56
 	if not blocked:
 		hit_effects()
-	if hp<=0 and kit.form and not revived:
+	if hp<=0 and not support and kit.form and not revived:
 		emergency_eject()
 
 func hit_effects():
@@ -1539,6 +1684,7 @@ func hit_effects():
 	fx("burst",pos,Color("ff6051"),64,0.3)
 
 func emergency_eject():
+	if kit.form==3: payload.leave_water(self)
 	kit.equip(0)
 	reset_weapon()
 	ignition=0
@@ -1564,6 +1710,7 @@ func _process(delta):
 		if ignition==0: preview=false
 		return
 	if screen=="win" and finale>0:
+		payload.fade_after_battle(dt)
 		finale=maxf(0,finale-dt)
 		return
 	if screen!="fight": return
@@ -1580,7 +1727,10 @@ func _process(delta):
 func simulate(dt):
 	t+=dt
 	shake=maxf(0,shake-32*dt)
-	if menu!="search": kit.tick(dt,cd("field")>0)
+	if menu!="search":
+		var before_draw=kit.deck.size()
+		kit.tick(dt,cd("field")>0)
+		if kit.deck.size()<before_draw: audio.cue("draw")
 	facilities(dt)
 	if ignition>0: advance_ignition(dt/0.39)
 	if kit.stock.slice(1).max()==0 or (kit.deck.is_empty() and kit.grave.size()>=3):
@@ -1596,6 +1746,10 @@ func simulate(dt):
 	effects=effects.filter(func(e):return e.life>0)
 	guard_tick(dt)
 	move_dir=direction() if menu=="" else Vector2.ZERO
+	payload.tick(self,dt)
+	if support:
+		support.tick(dt)
+		if roze or support.flight_order(): support.advance(self,dt)
 	var speed=480 if kit.form==1 or cd("free_dash") else 392
 	if cd("stun"): speed*=0.24
 	if lunge>0:
@@ -1610,6 +1764,9 @@ func simulate(dt):
 	else: pos+=move_dir*speed*dt
 	pos=pos.clamp(Vector2(43,125),Vector2(1015 if arena==Arena.LEGACY else FIELD_RIGHT,709))
 	if not queued_cut.is_empty():
+		if turns==2 and queued_cut.second and not queued_cut.get("middle",false) and cd("swing")<=motion_length*.51:
+			queued_cut.middle=true
+			spin_tides(queued_cut)
 		var threshold=.54 if turns==1 else (.27 if queued_cut.get("second",false) else .76)
 		if cd("swing")<=motion_length*threshold: cut_contact()
 	weapon_step(dt)
@@ -1672,14 +1829,14 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 func finish_battle():
 	if boss_hp<=0 or hp<=0:
 		close_select()
-		screen="win" if boss_hp<=0 else "lose"
+		screen="win" if boss_hp<=0 and not (roze and hp<=0) else "lose"
 		if screen=="win":
 			finale=1.24
 			shots.clear()
 			mobs.clear()
 			effects.clear()
 			timers.clear()
-		audio.cue("boom")
+		audio.cue("boom" if screen=="win" else "defeat")
 
 func pick_mode():
 	if mode_bag.is_empty():
@@ -1825,7 +1982,7 @@ func update_mobs(dt):
 				shots.back().emitter=m
 				m.fire=1.85
 			if m.p.distance_to(pos)<32: hurt(64,true,220,m)
-		if m.hp<=0: fx("burst",m.p,Color("ffaf55"),55,0.26)
+		if m.hp<=0: wreck(m,Color("ffaf55"),55,0.26)
 	mobs=mobs.filter(func(m):return m.hp>0)
 
 func fire_blast(center,s):
@@ -1838,6 +1995,30 @@ func fire_blast(center,s):
 	audio.cue("impact")
 	shake=maxf(shake,5)
 
+# Each submunition leaves the burst before acquiring its own nearest target.
+const WIND_FAN_TIME=.12
+func wind_target(at):
+	var target=boss if boss_targetable() and boss_hp>0 else null
+	var best=at.distance_squared_to(boss) if target!=null else INF
+	for m in mobs:
+		if m.hp<=0 or m.ally>0: continue
+		var distance=at.distance_squared_to(m.p)
+		if distance<best:
+			target=m.p
+			best=distance
+	return target
+
+func release_wind(s):
+	for i in 5:
+		var axis=s.v.normalized().rotated(i*TAU/5.)
+		projectile("seek",s.p,axis*610.,s.get("fragment",s.damage*.17))
+		var child=shots.back()
+		child.form=s.form
+		child.reward=s.reward
+		child.split=true
+		child.fan=true
+	fx("burst",s.p,Color("5bffcb"),74,.21)
+
 func update_shots(dt):
 	for s in shots.duplicate():
 		if s.age>6: continue
@@ -1845,6 +2026,12 @@ func update_shots(dt):
 		var kind=s.kind
 		if kind=="rocket" and s.age<1.45:
 			s.v=s.v.lerp((pos-s.p).normalized()*460,dt*2.7)
+		elif s.get("fan",false):
+			if s.age>WIND_FAN_TIME:
+				var target=wind_target(s.p)
+				if target!=null:
+					var homing_dt=minf(dt,s.age-WIND_FAN_TIME)
+					s.v=s.v.lerp(s.p.direction_to(target)*1220,1.-exp(-18.*homing_dt))
 		elif tracks_target(kind,s.boost):
 			var target=closest_enemy(s.p,Vector2.ZERO if s.get("split",false) else s.v)
 			if target!=null: s.v=s.v.lerp(s.p.direction_to(target)*1220,minf(1,dt*14))
@@ -1856,6 +2043,9 @@ func update_shots(dt):
 			travel=travel.limit_length(left)
 			s.distance=limit-left+travel.length()
 		s.p+=travel
+		if kind=="chip" and s.age*s.v.length()>s.limit:
+			s.age=10
+			continue
 		if not s.hostile and s.trail[-1].distance_squared_to(s.p)>100:
 			s.trail.append(s.p)
 			if s.kind!="laser" and s.trail.size()>9: s.trail.remove_at(0)
@@ -1909,6 +2099,9 @@ func update_shots(dt):
 						timers.redirect=.08
 						projectile("seek",enemy.p,s.v.normalized()*930,105)
 		var r=181 if kind=="wave" else (28 if kind=="gauntlet" else (36 if kind in ["fire","scarlet","heatwave"] else 10))
+		if s.get("giant",false) or kind=="breaker": r=75
+		if kind=="chip": r=5
+		if kind=="ripple": r=26
 		if kind=="tide":
 			r=19
 		if kind=="cluster":
@@ -1921,15 +2114,12 @@ func update_shots(dt):
 				fire_blast(point,s)
 				s.age=10
 			elif s.age>=.72:
-				for j in range(-2,3):
-					projectile("seek",s.p,s.v.rotated(.32*j)*1.3,s.get("fragment",s.damage*.17))
-					shots.back().form=s.form
-					shots.back().reward=s.reward
-					shots.back().split=true
-				fx("burst",s.p,Color("5bffcb"),74,.21)
+				release_wind(s)
 				s.age=10
 			continue
 		for m in mobs:
+			if s.has("skip") and is_same(s.skip,m): continue
+			if s.get("shard",false) and is_same(s.origin_unit,m): continue
 			if m.ally>0 or m.hp<=0 or m.p.distance_to(Geometry2D.get_closest_point_to_segment(m.p,start,s.p))>r+m.get("radius",22): continue
 			if kind=="anchor": latch(m.p)
 			if (m.get("wing",false) or m.get("module",false)) and kind in ["shark","anchor"]:
@@ -1943,17 +2133,24 @@ func update_shots(dt):
 				if m not in s.get("hits",[]):
 					credit(s)
 					hit_unit(m,s.damage,s.form)
+					payload.collide(self,s,m.p,m)
+					if s.get("giant",false): support.split_wave(self,s,m.p,m)
 					fx("impact",m.p,Color("78eaff") if kind=="tide" else Color("ff7161"),54,.21)
 					if not s.has("hits"): s.hits=[]
 					s.hits.append(m)
 			if kind not in ["wave","laser","fire"]:
 				s.age=10
 				break
-		if s.age>6 or not boss_targetable(): continue
+		if s.age>6 or not boss_targetable() or s.get("skip",1)==null or (s.get("shard",false) and s.origin_unit==null): continue
 		var contact=Geometry2D.get_closest_point_to_segment(boss,start,s.p)
 		var hit=absf(contact.x-boss.x)<95+r and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+r
 		if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE]: hit=contact.distance_to(boss)<=fighter_radius()+r
 		if hit:
+			# Include reflected fire, card projectiles and missiles in ranged immunity.
+			if rejects("gun"):
+				strike(0.,0.,false,null,false,"gun",s.form)
+				s.age=10.
+				continue
 			var poise={"scarlet":12,"tide":9,"anchor":90 if s.form==4 else 56,"shark":490,"return":340 if s.form==3 else 250,"wave":155,"bolt":16,"laser":64,"fire":22}.get(kind,3)
 			if kind=="shark" and s.boost: timers.fragile=6.0
 			var hit_y=null if kind in ["wave","return"] else contact.y
@@ -1963,15 +2160,17 @@ func update_shots(dt):
 				timers.tether=2.4
 				if s.boost: timers.commandeer=4
 			credit(s)
-			var source="gun" if s.has("reward") or kind in ["shot","seek","bolt","laser","scarlet","tide"] else "spell"
+			var source="gun" if s.has("reward") or kind in ["shot","seek","bolt","laser","scarlet","tide","breaker","ripple","chip","umbra","heatwave","gauntlet","fire","flare"] else "spell"
+			if s.get("giant",false): support.split_wave(self,s,contact)
 			strike(s.damage,poise,kind=="return",hit_y,kind=="fire",source,s.form)
+			payload.collide(self,s,boss,null)
 			if kind in ["laser","return","shark","wave"]:
 				audio.cue("impact")
 				shake=4
 				timers.recoil=0.13
-			fx("impact",s.p,Color(Kit.TINT[s.form]),30 if kind in ["shot","seek"] else 61,0.19)
+			fx("impact",s.p,frame_tint(s.form),30 if kind in ["shot","seek"] else 61,0.19)
 			if kind=="laser":
-				fx("beam_trail",s.p,Color(Kit.TINT[s.form]),1,0.17)
+				fx("beam_trail",s.p,frame_tint(s.form),1,0.17)
 				effects.back().trail=s.trail
 				effects.back().form=s.form
 			s.age=10

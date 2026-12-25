@@ -1,31 +1,45 @@
 extends Node
-const DEPLOY=preload("res://score/actions/deploy.wav")
-const INTROS=[null,DEPLOY,preload("res://score/actions/kagari.wav"),preload("res://score/actions/shizuku.wav"),DEPLOY]
+const DEPLOY=preload("res://score/duel/deploy.wav")
+const INTROS=[null,DEPLOY,preload("res://score/duel/kagari.wav"),preload("res://score/duel/shizuku.wav"),DEPLOY]
 var intro=AudioStreamPlayer.new()
-# Short actions in the airspace use pitched variants of the recorded cues.
-const VARIANTS={
-	"vector":["rush",.91,-11], "latch":["equip",1.17,-12],
-	"parry":["equip",1.32,-8], "lock":["equip",.88,-13],
-	"clang":["impact",1.58,-15], "hit":["impact",.85,-12],
-	"cut":["rush",1.46,-13], "cleave":["rush",1.18,-11],
-	"switch":["select",1.0,-12], "draw":["scan",1.25,-11]
+# Isolated from the supplied 22.00.19.02 recording after the music was muted.
+# Separate takes preserve the original pitch of each action.
+const LEVELS={
+	"shot":-19,"clang":-18,"splash":-16,"gust":-16,"punch":-15,
+	"defeat":-12,"select":-15,"switch":-15,"draw":-15,"remove":-16,"lock":-15,
+	"equip":-14,"alert":-16,"cut":-14,"cleave":-14,"rush":-13,
+	"impact":-13,"boom":-13,"spell":-13,"scan":-14,"chain":-12,
 }
+const MIN_GAP_MS={"shot":82,"clang":95,"impact":110,"boom":240,"lock":130,"alert":200,"cleave":130,"chain":95}
+var last_played={}
 var bank := {
-	"shot":preload("res://score/classic/shot.wav"),
-	"alert":preload("res://score/classic/alert.wav"),
-	"boom":preload("res://score/classic/boom.wav"),
-	"shift":preload("res://score/classic/shift.wav"),
-	"gust":preload("res://score/classic/gust.wav"),
-	"splash":preload("res://score/classic/splash.wav"),
-	"punch":preload("res://score/classic/punch.wav"),
-	"kindle":preload("res://score/classic/kindle.wav"),
-	"select":preload("res://score/actions/select.wav"),
-	"equip":preload("res://score/actions/equip.wav"),
-	"spell":preload("res://score/actions/spell.wav"),
-	"chain":preload("res://score/actions/chain.wav"),
-	"scan":preload("res://score/actions/scan.wav"),
-	"rush":preload("res://score/actions/rush.wav"),
-	"impact":preload("res://score/actions/impact.wav"),
+	"defeat":preload("res://score/duel/defeat.wav"),
+	"select":preload("res://score/duel/select.wav"),
+	"switch":preload("res://score/duel/switch.wav"),
+	"draw":preload("res://score/duel/draw.wav"),
+	"remove":preload("res://score/duel/remove.wav"),
+	"equip":preload("res://score/duel/equip.wav"),
+	"spell":preload("res://score/duel/spell.wav"),
+	"chain":preload("res://score/duel/chain.wav"),
+	"scan":preload("res://score/duel/scan.wav"),
+	"lock":preload("res://score/duel/lock.wav"),
+	"alert":preload("res://score/duel/alert.wav"),
+	"rush":preload("res://score/duel/rush.wav"),
+	"cut":preload("res://score/duel/cut.wav"),
+	"cleave":preload("res://score/duel/cleave.wav"),
+	"shot":preload("res://score/duel/shot.wav"),
+	"impact":preload("res://score/duel/impact.wav"),
+	"hit":preload("res://score/duel/hit.wav"),
+	"boom":preload("res://score/duel/boom.wav"),
+	"shift":preload("res://score/duel/shift.wav"),
+	"gust":preload("res://score/duel/gust.wav"),
+	"splash":preload("res://score/duel/splash.wav"),
+	"punch":preload("res://score/duel/punch.wav"),
+	"kindle":preload("res://score/duel/kindle.wav"),
+	"vector":preload("res://score/duel/vector.wav"),
+	"latch":preload("res://score/duel/latch.wav"),
+	"parry":preload("res://score/duel/parry.wav"),
+	"clang":preload("res://score/duel/clang.wav"),
 }
 var voices := []
 var cursor := 0
@@ -39,7 +53,7 @@ var muted := false:
 func play_intro(form):
 	if muted or not intro.is_inside_tree(): return
 	intro.stream=INTROS[form]
-	intro.volume_db=-5
+	intro.volume_db=-10
 	intro.play()
 
 func stop_intro():
@@ -57,14 +71,13 @@ func _ready():
 
 func cue(id):
 	if muted or voices.is_empty(): return
-	var p = voices[cursor]
-	cursor = (cursor+1)%voices.size()
-	var variant=VARIANTS.get(id)
-	p.stream = bank[variant[0] if variant else id]
-	p.pitch_scale=variant[1] if variant else 1.0
-	p.volume_db = -15 if id in ["shot","splash","punch","gust"] else -8
-	if id in ["select","spell","equip","chain"]: p.volume_db=-12
-	if variant: p.volume_db=variant[2]
+	var now=Time.get_ticks_msec()
+	if now-last_played.get(id,-1000)<MIN_GAP_MS.get(id,0): return
+	last_played[id]=now
+	var p=voices[cursor]
+	cursor=(cursor+1)%voices.size()
+	p.stream=bank[id]
+	p.volume_db=LEVELS.get(id,-11)
 	p.play()
 
 const SCORE=[preload("res://score/phase1.ogg"),preload("res://score/phase2.ogg"),preload("res://score/phase3.ogg")]

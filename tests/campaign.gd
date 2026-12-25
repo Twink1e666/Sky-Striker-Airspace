@@ -53,13 +53,18 @@ func kill():
 	g.finale=0.
 
 func navigation():
-	click(Vector2(83,58))
+	click(Vector2(200,58))
 	check(g.screen=="build","profile enters deck")
 	key(KEY_ESCAPE)
 	for y in [431,498,571]: click(Vector2(1100,y))
 	check(g.screen=="ready","removed side shortcuts have no hit boxes")
 	click(Vector2(160,350))
-	check(g.screen=="ready","unfinished mode")
+	check(g.screen=="fight" and g.lesson==0 and g.checkpoint==12,"tutorial replay keeps progress")
+	g.prepare()
+	g.selected=3
+	key(KEY_ENTER)
+	check(g.lesson==0 and g.checkpoint==12,"tutorial via keyboard")
+	g.prepare()
 	click(Vector2(128,235))
 	check(g.lab and g.console_open,"LAB")
 	g.prepare()

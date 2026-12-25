@@ -46,10 +46,10 @@ func lab_kind():
 
 func start_lab(kind=0):
 	var stay_open=lab and console_open
-	var f=kit.form if lab else 0
+	var f=kit.form if lab and not roze else 0
 	var loadout=kit.hand.duplicate() if lab else [2,3,9]
 	var mounts=kit.mounts.duplicate() if lab else Kit.MOUNT.duplicate()
-	var b=melee if lab else false
+	var b=melee if lab and not roze else false
 	if kind in [3,4]:
 		launch_azalea()
 		if kind==4:
@@ -80,6 +80,10 @@ func start_lab(kind=0):
 	reset_meter()
 
 func fit(f):
+	if kit.form==3 and f!=3: payload.leave_water(self)
+	if roze:
+		roze.leave()
+		roze=null
 	if f==0 and slot==3: slot=0
 	kit.stock=Kit.STOCK.duplicate()
 	kit.used.fill(0)
@@ -138,6 +142,7 @@ func _input(event):
 	super(event)
 
 func run_option(id):
+	if special_mount() and (id==8 or (slot==3 and id>=9 and id<22)): return
 	if id>=53 and id<53+AZ_MOVES.size():
 		var move=AZ_MOVES.keys()[id-53]
 		var first=move in ["cut","rush"] or (move in ["fan","lotus"] and phase==1)
@@ -267,6 +272,9 @@ func simulate(dt):
 		kit.unlock()
 		kit.slots.fill(0.)
 		kit.mount_cd.fill(0.)
+		if support:
+			support.cooldown=0.
+			support.mounts={0:0.,2:0.}
 		timers.dash_cd=0
 		timers.barrier_cd=0
 		timers.restock=0
@@ -347,12 +355,15 @@ func _draw():
 	panel(114,42,1212,727,Color("061727fc"),MINT)
 	headline(152,96,"LAB   /   训练场",30,MINT)
 	label(524,94,"模拟暂停     ·     先选槽位，再选魔法     ·     机载槽仅限四种机载魔法",17,DIM)
-	for i in 5: option(i,154+i*189,122,179,Kit.FORMS[i],kit.form==i)
+	for i in 5: option(i,154+i*189,122,179,Kit.FORMS[i],not roze and kit.form==i)
 	option(22,1099,122,182,mode_title(),melee,kit.form!=0)
 	for i in 4:
 		var id=kit.hand[i] if i<3 else kit.mounts[kit.form]
+		if i==3 and special_mount():
+			option(8,1006,176,275,"4    "+Rig.MOUNTS[kit.form],false,false)
+			continue
 		option(5+i,154+i*284,176,275,("%d    "%(i+1))+("空槽" if id<0 else Kit.CARDS[id]),i==slot,i<3 or kit.form!=0)
-	for i in 13: option(9+i,154+i%7*162,233+floori(i/7.)*49,154,Kit.CARDS[i],false,slot!=3 or (kit.form!=0 and i in [2,3,4,5]))
+	for i in 13: option(9+i,154+i%7*162,233+floori(i/7.)*49,154,Kit.CARDS[i],false,slot!=3 or (not roze and kit.form!=0 and i in [2,3,4,5]))
 	option(49,1126,282,154,"停自然回能",stop_regen)
 	label(154,363,"机体调试     /     HP %d     EN %d     墓地 %d"%[hp,energy,kit.grave.size()],18,MINT)
 	var texts=["锁生命","锁能量","重置技能冷却","固定手牌","速度 ×"+str([1.,.5,.25][speed_index]),"EN 归零","EN 500","EN 620","EN 充满","HP 充满","HP 500","单靶重置","三靶编队","清空靶场","移动靶","来弹 "+["关","250","350","500"][incoming],"清零伤害","模拟泽克","模拟汉普","清弹灭火","墓地 +3"]

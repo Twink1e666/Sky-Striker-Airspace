@@ -51,7 +51,7 @@ func beam(path,f,k):
 
 func bullet(s):
 	var f=s.form
-	var c=ELEMENT[f]
+	var c=Color("ff439c") if s.get("escort",false) else ELEMENT[f]
 	var strong=s.kind in ["laser","bolt","gauntlet","cluster"]
 	var size=1.48 if strong else (.68 if s.get("split",false) else 1.)
 	if s.kind=="gauntlet": size=1.14
@@ -69,9 +69,22 @@ func bullet(s):
 			shockfront(Vector2(11,0),15,JADE)
 			jet(Vector2(2,0),JADE,93,11,t)
 			part(9,Vector2(-9,0),56)
+			if s.get("fan",false) and s.age<=WIND_FAN_TIME:
+				plasma(4,Vector2.ZERO,64,29,JADE)
 			if s.kind=="cluster":
+				var build=clampf(s.age/.72,0.,1.)
+				for i in 5:
+					var a=i*TAU/5.+TAU*build
+					var wing=Vector2.from_angle(a)*(13.+build*14.)
+					draw_arc(Vector2.ZERO,wing.length(),a-.62,a,7,Color(JADE,.24+.62*build),1.7,true)
+					disc(wing,1.6+build,WHITE)
 				ring(Vector2.ZERO,20,JADE,3,t*12,t*12+4.6)
 				plasma(4,Vector2.ZERO,81,49,WHITE)
+		2:
+			jet(Vector2(-10,0),c,66,9,t)
+			poly([-17,-6,19,0,-17,6,-7,0],GOLD)
+			poly([-12,-4,16,0,-12,4,-4,0],ARMOR)
+			plasma(4,Vector2.ZERO,39,24,c)
 		3:
 			wake(Vector2(-21,0),FLOW,83,19,t)
 			plasma(2,Vector2(-42,0),105,47,FLOW)
@@ -98,6 +111,8 @@ func piston(a,b,r):
 		disc(p,r*0.73,INK)
 		disc(p,r*0.52,Color("e7961b"))
 		disc(p,r*0.29,Color("354058"))
+
+func roze_body(_at,_bank,_u,_guard,_dash,_charge): pass
 
 func fighter(now):
 	var axis=swing_axis if cd("swing") else (volley_axis if cd("kick") else aim())
@@ -128,7 +143,7 @@ func fist_arm(u,side,guard=false):
 	pose_transform(pos)
 
 func defense(f,impact):
-	var c=ELEMENT[f]
+	var c=frame_tint(f) if roze else ELEMENT[f]
 	var glint=GOLD if cd("parry")>0 else WHITE
 	pose_transform(pos)
 	match f:
@@ -234,7 +249,7 @@ func blade_segment(f,u):
 	if double_cut: phase_u=sin(PI*u)
 	var offset=Vector2(sin(PI*u)*15,0)
 	var rotation=swing_dir*TAU*turns*u if spinning else (.6*cos(PI*u) if double_cut else 0.)
-	if f==2:
+	if f==2 and not roze:
 		var v=phase_u*5
 		var i=mini(4,int(v))
 		var a=(HILT[i]-SABER_PIVOTS[i]).slerp(HILT[i+1]-SABER_PIVOTS[i+1],v-i)
@@ -246,8 +261,8 @@ func blade_segment(f,u):
 	return [offset+dir*28,offset+dir*swing_reach*1.12]
 
 func slash(f,u):
-	var flaming=cd("blaze")>0 or f==2
-	var c=EMBER if flaming else ELEMENT[f]
+	var flaming=cd("blaze")>0 or flame_frame()
+	var c=EMBER if flaming else (frame_tint(f) if roze else ELEMENT[f])
 	var fade=smoothstep(0.08,0.27,u)*(1-smoothstep(0.66,0.96,u))
 	if fade<=0: return
 	pose_transform(pos)
@@ -352,13 +367,13 @@ func dash_wake(f):
 
 func draw_pilot(now):
 	var f=kit.form
-	var c=ELEMENT[f]
+	var c=frame_tint(f) if roze else ELEMENT[f]
 	var dash=cd("dash")>0
 	var u=1.0-cd("swing")/maxf(motion_length,0.001)
 	var swinging=u<1
 	var impact=cd("block_glow")/0.32
 	var guard=guarding or impact>0.56
-	var charge=clampf(hold_time/(LASER_MAX if f==1 and melee else .55),0,1)
+	var charge=clampf(hold_time/(1.1 if roze and f==2 and not melee else (LASER_MAX if not roze and f==1 and melee else .55)),0,1)
 	var kick=cd("kick")/0.105
 	var pose=sin(u*PI) if swinging else 0.0
 	var bank=move_dir.y*0.14+0.12*sin(now*55)*cd("hurt")+0.12*kick
@@ -382,10 +397,10 @@ func draw_pilot(now):
 	if cd("wake")>0:
 		dash_wake(f)
 		pose_transform()
-	if ignition>0 and f==2:
+	if ignition>0 and f==2 and not roze:
 		cast_pose(pos)
 		return
-	if ignition>0:
+	if ignition>0 and not roze:
 		var phase_u=1.-ignition/IGNITION_LENGTH
 		kagari_rack(pos+drift,bank,sin(PI*phase_u),smoothstep(.13,.69,phase_u),phase_u,.52)
 	var skill_time=1.-cd("skill")/.43
@@ -396,7 +411,8 @@ func draw_pilot(now):
 	var pack=pos+drift
 	match f:
 		0:
-			if cd("eagle") or dash or cd("wake"):
+			if roze: pass
+			elif cd("eagle") or dash or cd("wake"):
 				eagle_fins(pack,bank,smoothstep(0.,.22,maxf(cd("wake"),cd("eagle"))))
 			elif not swinging and not guard:
 				pose_transform(pack+Vector2(-19,13),bank-.22)
@@ -409,7 +425,7 @@ func draw_pilot(now):
 			var flare=clampf(cd("blaze")*2.,0.,1.)
 			var spread=maxf(.16+.06*breath,maxf(charge,pose)*.56+.38*flare)
 			if dash or spraying: spread=.16
-			if flare or swinging or charge or spraying:
+			if not roze and (flare or swinging or charge or spraying):
 				kagari_rack(pack,bank,spread,.18+flare*.55+.24*pose,now,.56)
 		3:
 			var unfold=impact
@@ -437,7 +453,9 @@ func draw_pilot(now):
 		fist_arm(u,swing_dir)
 		pose_transform()
 	var tint=Color("ff998c") if cd("hurt")>0 and int(now*18)%2 else Color.WHITE
-	if f==2 and (swinging or charge>0) and not guard:
+	if roze:
+		roze_body(pack,bank,u,guard,dash,charge)
+	elif f==2 and (swinging or charge>0) and not guard:
 		var idx=roundi((sin(PI*u) if double_cut else pose_time(u))*5) if swinging else 1
 		saber_pose(idx,pos+drift,bank,tint,0.41)
 	elif f==3 and spinning and swinging and not guard:
@@ -536,7 +554,7 @@ func draw_pilot(now):
 			jet(Vector2(-14,0),FLOW,28,6,now)
 			weapon_sprite(1,Vector2.ZERO,Vector2(39,39))
 		pose_transform()
-	if charge>0:
+	if charge>0 and not roze:
 		if f==1 and melee:
 			var guide_color=Color(JADE,.1+.35*charge)
 			draw_dashed_line(pos+Vector2(94,0),pos+Vector2(1770,0),guide_color,1.6,18.)
@@ -568,7 +586,7 @@ func ornaments():
 	if cd("swap_fx"):
 		var k=cd("swap_fx")/.48
 		var r=367-237*k
-		var c=Color(ELEMENT[kit.form],k)
+		var c=Color(mark_color(kit.form) if roze else ELEMENT[kit.form],k)
 		if kit.form==2:
 			for j in 7:
 				draw_set_transform(pos,j*TAU/7+k*.54)
@@ -588,7 +606,7 @@ func ornaments():
 		draw_set_transform(pos+Vector2(-44,-51),PI)
 		part(6,Vector2.ZERO,69)
 		reset_view()
-	if cd("combo_fx"):
+	if cd("combo_fx") and not roze:
 		var u=1-cd("combo_fx")/0.55
 		var src=FLIGHT_CELLS[linked_from]
 		draw_set_transform(pos.lerp(boss,u)+Vector2(-64,-sin(PI*u)*100),0,Vector2.ONE*0.31)
@@ -622,12 +640,19 @@ func insignia(p,f,c,s=1.):
 			box(x-1.3*s,y-4*s,2.6*s,8*s,c)
 
 func mark_color(f):
+	if roze: return frame_tint(f)
 	return Color(Kit.TINT[f]) if f else Color("ff5574")
 
 func draw_stamp(target,at):
-	if not target.has("marks"): return
 	var marks=active_marks(target)
-	var p=Vector2(clampf(at.x-20.*(marks.size()-1),12.,1388.),at.y)
+	var wet=kit.form==3 and target.get("foam",0.)>t
+	var start=at.x-20.*(marks.size()-1+int(wet))
+	var p=Vector2(clampf(start,12.,1388.),clampf(at.y,14.,711.))
+	if wet:
+		disc(p,10.,Color("1778ba80"))
+		ring(p,9.,Color("b2faffae"),2.,-PI/2,-PI/2+TAU*(target.foam-t)/MARK_TIME)
+		insignia(p,3,Color("c6ffffae"))
+		p.x+=20.
 	for f in marks:
 		var c=mark_color(f)
 		disc(p,9.4,INK)
@@ -636,6 +661,8 @@ func draw_stamp(target,at):
 		insignia(p,f,c)
 		if marks.size()==MARK_COUNT-1: ring(p,9.6,Color(WHITE,.53+.36*sin(t*10)),1.)
 		p.x+=20.
+
+func draw_suit_shot(_s): pass
 
 func ordnance():
 	for m in mobs:
@@ -810,6 +837,12 @@ func ordnance():
 				draw_stamp(boss_mark,boss+corner)
 		for s in shots:
 			if s.hostile!=hostile: continue
+			if s.kind in ["chip","breaker","ripple","umbra"]:
+				payload.paint_projectile(self,s)
+				continue
+			if s.has("suit"):
+				draw_suit_shot(s)
+				continue
 			if s.has("palette"):
 				var tint=BULLET_TINT[s.palette]
 				var diameter=s.radius*4
@@ -827,6 +860,12 @@ func ordnance():
 					var side=1 if j%2 else -1
 					var u=fmod(s.age*3.+j*.37,1.)
 					draw_circle(Vector2(-14.-43.*u,side*(18.+j*3.+sin(u*PI)*5.)),2.6-u,Color(aqua,(1.-u)*fade))
+				reset_view()
+				continue
+			if s.get("giant",false):
+				draw_set_transform(s.p,s.v.angle())
+				plasma(14,Vector2(-18,0),165,255,Color("ff45af"))
+				draw_arc(Vector2(-112,0),116,-1.22,1.22,40,WHITE,3,true)
 				reset_view()
 				continue
 			if s.kind in ["scarlet","flare","crescent","heatwave"]:

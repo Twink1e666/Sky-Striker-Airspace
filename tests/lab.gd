@@ -60,17 +60,18 @@ func water_waves():
 	g.mobs.clear()
 	g.attack(true,true)
 	step(16)
-	check(g.shots.size()==3,"first spin launches three waves even on a miss")
-	step(24)
-	check(g.shots.size()==6,"second spin launches another three")
+	check(g.shots.size()==6,"first spin launches six waves even on a miss")
+	step(13)
+	check(g.shots.size()==12,"mid-spin second fan")
+	var emitted=g.shots.duplicate()
+	step(11)
+	emitted.append_array(g.shots.filter(func(s): return s.age<.14))
+	check(emitted.size()==18,"third fan on final turn")
 	var angles=[]
-	for s in g.shots:
+	for s in emitted:
 		check(s.kind=="tide" and s.form==3 and not s.hostile and s.damage==220,"wave belongs to Shizuku")
 		angles.append(s.v.angle())
-	angles.sort()
-	for i in angles.size():
-		var gap=fposmod(angles[i]-angles[i-1],TAU)
-		check(gap>.65 and gap<1.45,"waves cover separate sectors")
+	check(angles.size()==18 and not is_equal_approx(angles[1]-angles[0],angles[2]-angles[1]),"independent angular jitter")
 	step(50)
 	check(g.shots.is_empty() and is_equal_approx(g.energy,37.5),"empty waves expire without a refund")
 	setup(3,true)

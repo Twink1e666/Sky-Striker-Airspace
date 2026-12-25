@@ -184,11 +184,17 @@ func columns_and_modes():
 	check(not g.cd("resist_notice"),"no warning on Zeke melee weakness")
 
 func samples():
-	for key in ["shot","alert","boom","shift","gust","splash","punch","kindle"]:
+	g.audio.muted=false
+	for key in g.audio.bank:
 		var clip=g.audio.bank[key]
-		check(clip is AudioStreamWAV and clip.resource_path.begins_with("res://score/classic/") and clip.get_length()>.05,key+" classic sample")
-	for key in ["cut","clang","latch","vector"]:
-		check(g.audio.bank.has(g.audio.VARIANTS[key][0]),key+" sound alias")
+		check(clip is AudioStreamWAV and clip.resource_path.begins_with("res://score/duel/") and clip.get_length()>.05,key+" recorded sample")
+		g.audio.cue(key)
+		await process_frame
+		check(g.audio.voices[g.audio.cursor-1].stream==clip,key+" registered cue")
+	g.audio.muted=true
+	check(g.audio.voices.all(func(p): return not p.playing),"mute interrupts samples")
+	for key in ["cut","clang","latch","vector","draw","remove","switch"]:
+		check(g.audio.bank.has(key),key+" dedicated take")
 
 func run():
 	root.add_child(g)
@@ -202,7 +208,9 @@ func run():
 	fourth_color()
 	swap_timing()
 	columns_and_modes()
-	samples()
+	await samples()
 	print("MARKS ",count," failures ",errors)
+	await create_timer(.30).timeout
 	g.free()
+	await create_timer(.15).timeout
 	quit(1 if errors else 0)

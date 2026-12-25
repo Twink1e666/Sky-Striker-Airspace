@@ -111,12 +111,17 @@ func _ready():
 				records[index][k]=file.get_value(BOOK_SECTIONS[index],k,records[index][k])
 	# Unlocks are shared. Medals, times and match totals stay independent.
 	var clears=records[0].clears | records[1].clears
+	roze_selected=roze_available() and file.get_value("options","roze",false)
 	while unlocked_stage<Stage.SPECTRA and clears & (1<<unlocked_stage):
 		unlocked_stage+=1
+
+func roze_available():
+	return bool((records[0].clears | records[1].clears) & (1<<Stage.ZEKE))
 
 func save_log():
 	var file=ConfigFile.new()
 	file.set_value("options","easy",easy_mode)
+	file.set_value("options","roze",roze_selected)
 	for index in BOOK_SECTIONS.size():
 		for k in EMPTY_BOOK: file.set_value(BOOK_SECTIONS[index],k,records[index][k])
 	log_error=file.save(log_path())!=OK
@@ -252,8 +257,11 @@ func hit_unit(m,amount,f=-1):
 		if m.get("wing",false): check_fury(m,m.hp,WING_HP)
 
 func lose_health(damage,blocked):
+	var awaiting_rescue=support and not support.called
 	super(damage,blocked)
-	if run_kind and arena!=Arena.SWARM and last_loss>0: took_hit=true
+	# A lethal hit still counts even if the rescue immediately refills HP.
+	if run_kind and arena!=Arena.SWARM and (last_loss>0 or (awaiting_rescue and support.called)):
+		took_hit=true
 
 func log_segment():
 	logbook.time+=t
@@ -449,7 +457,7 @@ func swarm_step(dt):
 	wave_alive=0
 	for m in mobs:
 		if m.hp<=0:
-			fx("burst",m.p,Color("ff9950"),78,.34)
+			wreck(m,Color("ff9950"),78,.34)
 			gain_supply(3)
 			counted_drones+=1
 		elif m.ally<=0: wave_alive+=1
@@ -469,7 +477,24 @@ func swarm_step(dt):
 	else:
 		log_segment()
 		save_log()
+		var rig=support
+		var deployed=roze!=null
+		var prior=kit.form
+		var was_b=melee
+		var cds=kit.mount_cd.duplicate()
 		start_target()
+		if rig:
+			support=rig
+			if deployed:
+				roze=rig
+				roze.dash_attack={}
+				roze.bees.fill(pos)
+				kit.equip_support(prior)
+			else:
+				kit.equip(prior)
+				kit.unlock()
+			melee=was_b
+			kit.mount_cd=cds
 
 func actor(id,at):
 	return {"p":at,"id":id,"axis":Vector2.LEFT,"state":"idle","move":"","step":0,"origin":at,
@@ -1058,7 +1083,7 @@ func retire_units():
 			audio.cue("boom")
 			shake=maxf(5.,shake)
 		else:
-			fx("burst",m.p,Color("ff9950"),76,.32)
+			wreck(m,Color("ff9950"),76,.32)
 			gain_supply(3)
 	mobs=mobs.filter(func(m): return m.hp>0 or m.get("wing",false))
 	if sealed and not core_seals:

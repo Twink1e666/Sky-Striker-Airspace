@@ -55,6 +55,8 @@ func run():
 	g=load("res://battle.tscn").instantiate()
 	root.add_child(g)
 	g.set_process(false)
+	# Exercise emergency ejection regardless of the selected support in the local save.
+	g.roze_selected=false
 	g.audio.muted=true
 	check(g.artwork.size()==13 and g.Kit.DESC.size()==13 and g.FORMS_ART.size()==5,"all built-in illustrations available")
 	check(g.HAMP.get_size()==Vector2(1254,1254),"Hamp artwork anchor resolution")

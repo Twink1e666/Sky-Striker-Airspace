@@ -79,6 +79,7 @@ func begin(use_preview=false):
 
 func train(index):
 	begin()
+	support=null
 	lesson=index
 	successes=0
 	elapsed=0

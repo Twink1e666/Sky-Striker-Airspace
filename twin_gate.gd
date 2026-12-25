@@ -74,7 +74,11 @@ func target(p):
 	return ""
 
 func submit():
-	# Sealed until a later episode defines a passphrase. No comparison or persistence.
+	if field==null or not field.visible: return
+	if field.text.to_upper()=="MALICE" and ui.has_method("open_malice"):
+		leave()
+		ui.open_malice()
+		return
 	rejected=ui.real_t
 	field.clear()
 	field.grab_focus()

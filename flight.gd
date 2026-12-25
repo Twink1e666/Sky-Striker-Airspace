@@ -86,16 +86,34 @@ func bar(x,y,w,h,k,c):
 	for j in range(1,10):
 		box(x+j*w/10.0,y,2,h,Color("0b1b309c"))
 
-func portrait(f,at,r):
-	var face=FACES[f]
+const AVATAR=Rect2(32,14,101,94)
+
+
+func roze_available(): return false
+
+func lobby_art():
+	backdrop(FORMS_ART[0],42,WHITE)
+
+# The right-hand pilot in the supplied joint attack illustration is Roze.
+const ROZE_PORTRAIT=preload("res://art/story/together.png")
+const ROZE_FACE=Rect2(723,415,222,222)
+
+func face_data(f):
+	if roze and f==2: return [ZEKE_ART,Rect2(488,12,280,280)]
+	if roze: return [ROZE_PORTRAIT,ROZE_FACE]
+	return [FORMS_ART[f],FACES[f]]
+
+func portrait(f,at,r,standard=false,custom=[]):
+	var data=custom if custom else ([FORMS_ART[f],FACES[f]] if standard else face_data(f))
+	var face=data[1]
 	var points=PackedVector2Array()
 	var uvs=PackedVector2Array()
 	for j in 48:
 		var unit=Vector2.RIGHT.rotated(j*TAU/48.0)
 		points.append(at+unit*r)
-		uvs.append((face.get_center()+unit*face.size*0.5)/1200.0)
-	draw_polygon(points,PackedColorArray([WHITE]),uvs,FORMS_ART[f])
-	ring(at,r,Color(Kit.TINT[f]),2)
+		uvs.append((face.get_center()+unit*face.size*0.5)/data[0].get_size())
+	draw_polygon(points,PackedColorArray([WHITE]),uvs,data[0])
+	ring(at,r,Color("ff73b9") if custom else (Color(Kit.TINT[f]) if standard else frame_tint(f)),2)
 
 const LIME=Color("d3ff14")
 const MENU_ROWS=[Rect2(88,133,284,65),Rect2(88,214,284,40),Rect2(88,270,284,40),Rect2(88,326,284,40)]
@@ -112,7 +130,6 @@ var heading=SystemFont.new()
 var selected=0
 var drawer=false
 var slide=0.0
-var feature=2
 var twins=preload("res://twin_channel.gd").new(self)
 var preview_form=0
 
@@ -182,8 +199,7 @@ func _input(event):
 func choose_home(i):
 	selected=0
 	if i==3:
-		preview_deploy(feature)
-		feature=feature%4+1
+		train(0)
 		return
 	audio.cue("select")
 	home_key([KEY_ENTER,KEY_B,KEY_T][i])
@@ -206,14 +222,15 @@ func home_step(delta):
 		cutin_left=maxf(0,cutin_left-delta)
 		if cutin_left==0: preview_form=0
 
-func badge(f,at,r,c):
+func badge(f,at,r,c,alternate=false):
+	var data=[ROZE_PORTRAIT,ROZE_FACE] if alternate else face_data(f)
 	var pts=PackedVector2Array()
 	var uv=PackedVector2Array()
 	for i in 6:
 		var dir=Vector2.RIGHT.rotated(i*TAU/6)
 		pts.append(at+dir*r)
-		uv.append((FACES[f].get_center()+dir*FACES[f].size*.51)/1200.)
-	draw_polygon(pts,PackedColorArray([WHITE]),uv,FORMS_ART[f])
+		uv.append((data[1].get_center()+dir*data[1].size*.51)/data[0].get_size())
+	draw_polygon(pts,PackedColorArray([WHITE]),uv,data[0])
 	pts.append(pts[0])
 	draw_polyline(pts,Color("07101f"),5,true)
 	draw_polyline(pts,c,2,true)
@@ -251,7 +268,7 @@ func title_screen():
 	if preview_form:
 		deploy_intro()
 		return
-	backdrop(FORMS_ART[0],42,WHITE)
+	lobby_art()
 	var p=get_local_mouse_position()
 	var cleared=checkpoint>=LESSONS.size()
 	var current_route=lobby_route()
@@ -267,8 +284,17 @@ func title_screen():
 	# Deck profile and shared story / boss difficulty.
 	panel(72,25,416,72,Color("00040ae8"),Color("93a9b5"))
 	poly([85,26,343,26,331,59,85,59],Color("ccd3ea44"))
-	badge(0,Vector2(81,61),44,LIME if PROFILE.has_point(p) else Color("ce92ff"))
-	label(143,51,"闪刀姬  /  空域",21)
+	var hot=AVATAR.has_point(p)
+	var pink=Color("ff78bb")
+	badge(0,Vector2(78,61),44,LIME if hot else (pink if roze_selected else ICE),roze_selected)
+	if roze_available():
+		disc(Vector2(111,82),13,PANEL)
+		ring(Vector2(111,82),12,pink if roze_selected else ICE,1.6)
+		for d in [-1,1]:
+			ln(104,82-d*3,118,82-d*3,WHITE,1.5)
+			ln(111+d*7,82-d*3,111+d*3,82-d*6,WHITE,1.5)
+	var hint=("换为紧急脱离" if roze_selected else "换为露世支援") if roze_available() else "主线击败泽克解锁"
+	label(143,51,hint if hot else ("支援  /  露世" if roze_selected else "支援  /  紧急脱离"),18,LIME if hot else (pink if roze_selected else WHITE))
 	label(143,84,"卡组整备   /   B",16,LIME if PROFILE.has_point(p) else ICE)
 	headline(364,69,"%02d / 12"%checkpoint,23,LIME)
 	bar(363,78,95,4,checkpoint/12.,LIME)
@@ -277,7 +303,7 @@ func title_screen():
 	var icon=LIME if SIDE.has_point(p) else WHITE
 	for i in 3: box(1337,36+i*11,33,4,icon)
 	mid(1354,87,"菜单",15,icon,80)
-	var hints=["主线游戏","训练场","BOSS 挑战","肉鸽模式"]
+	var hints=["主线游戏","训练场","BOSS 挑战","操作教程"]
 	for i in 4:
 		var r=MENU_ROWS[i]
 		var active=selected==i
@@ -289,11 +315,10 @@ func title_screen():
 			arrow(354,y,1,Color.BLACK)
 		else: box(89,r.position.y+6,3,r.size.y-12,LIME)
 		var c=Color.BLACK if active else WHITE
-		headline(103,y+(19 if i==0 else 11),["DUEL","LAB","BOSS","ROGUE"][i],55 if i==0 else 32,c)
+		headline(103,y+(19 if i==0 else 11),["DUEL","LAB","BOSS","GUIDE"][i],55 if i==0 else 32,c)
 		label(246,y+7,hints[i],17,c)
-		if i==3: label(393,y+7,"未完成",16,DIM)
-		if active and i!=3:
-			var tip=["ENTER   章节" if cleared else "ENTER   训练","F1   自由训练","F2   选择对手"][i]
+		if active:
+			var tip=["ENTER   章节" if cleared else "ENTER   训练","F1   自由训练","F2   选择对手","T   从头学习"][i]
 			label(393,y+7,tip,17,ICE)
 	twins.promo(NEWS.has_point(p) and not drawer)
 	var tint=LIME if MISSION.has_point(p) else Color("baaeff")
@@ -341,7 +366,7 @@ func settings_drawer():
 		arrow(458,y+27,1,ICE)
 	label(37,377,"战斗操作",22)
 	for i in 6:
-		label(41,424+i*46,["鼠标瞄准    /    零衣每斩发射红色刀波","近战左左右    瞬发重斩    /    左右左    回旋斩","E    前 0.5 秒全挡，雫空衰减更慢","空格    闪避 1.5 秒，飒天 0.9 秒","Q    打开轮盘后按 1 – 4 换装，0 解甲","1 2 3    手牌      4    机载技      G    回收"][i],17,ICE)
+		label(41,424+i*46,["鼠标瞄准    /    本体每斩发射红色刀波","近战左左右    瞬发重斩    /    左右左    回旋斩","E    前 0.5 秒全挡，雫空衰减更慢","空格    闪避 1.5 秒，飒天 0.9 秒","Q    1 – 4 换装，0 露世，5 泽克" if roze_selected else "Q    打开轮盘后按 1 – 4 换装，0 解甲","1 2 3    手牌      4    机载技      G    回收"][i],17,ICE)
 	reset_view()
 
 func _process(delta):
@@ -386,6 +411,7 @@ func _draw():
 		for lane in beam_lanes:
 			draw_beam(lane)
 	ornaments()
+	payload.paint(self)
 	fighter(now)
 	ordnance()
 	if focus:
@@ -423,7 +449,7 @@ func backdrop(texture,mode_id,tint):
 
 func deploy_intro():
 	var f=preview_form if screen=="ready" else kit.form
-	var c=Color(Kit.TINT[f])
+	var c=frame_tint(f)
 	var elapsed_intro=INTRO_LENGTH-cutin_left
 	var a=elapsed_intro/INTRO_LENGTH
 	var alpha=smoothstep(0,.07,a)*(1-smoothstep(.86,1,a))
@@ -457,7 +483,7 @@ func deploy_intro():
 	ln(720-width,688,720+width,688,Color(c,open),4)
 	plasma(4,Vector2(132+1176*smoothstep(.06,.61,a),687),472,63,Color(c,open))
 	mid(720,616,"L I N K   /   0%d"%f,17,Color(c,open),580)
-	mid(720,670,Kit.FORMS[f],40,Color(WHITE,open),560)
+	mid(720,670,frame_name(f),40,Color(WHITE,open),560)
 	mid(720,731,Kit.TRAIT[f]+"       4    "+Kit.CARDS[kit.mounts[f]],19,Color(ICE,open),870)
 	mid(720,781,"单击跳过" if screen=="ready" else "单击跳过      V   关闭特写",14,Color(DIM,open),520)
 	reset_view()
@@ -729,7 +755,7 @@ func zeke_world():
 
 func reticle():
 	if cursor_at==null or screen!="fight" or menu or cutin_left: return
-	var c=Color("ff5267") if kit.form==0 else Color(Kit.TINT[kit.form])
+	var c=Color("ff5267") if kit.form==0 else frame_tint(kit.form)
 	var locked=cd("swing")>0
 	var axis=swing_axis if locked else aim()
 	var front=pos+axis*97
@@ -917,24 +943,38 @@ func status_icons():
 			mid(at.x+11,at.y+13,icons[i][2],11,WHITE,14)
 
 func hud():
-	var tint=Color(Kit.TINT[kit.form])
+	var tint=frame_tint(kit.form)
 	var lower=screen=="fight" and pos.x<614 and pos.y<267
 	if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
 	if lower: draw_set_transform(Vector2(0,486))
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
-	label(119,48,Kit.FORMS[kit.form],20,tint)
+	label(119,48,frame_name(kit.form),20,tint)
 	label(215,47,mode_title() if kit.form else "红色刀波",15,WHITE)
 	var barrier_time=cd("barrier_cd")
 	var barrier_ready=not barrier_time and energy>=BARRIER_COST
-	label(371,47,"护盾 %ds"%ceili(barrier_time) if barrier_time else ("护盾就绪" if barrier_ready else "护盾待充"),13,MINT if barrier_ready else DIM)
-	label(446,47,"脱离已用" if revived else "脱离就绪",13,DIM if revived else GOLD)
+	if roze:
+		label(365,47,"LINK ×%d"%roze.links,14,GOLD)
+		var status="5  泽克"
+		if kit.form==2:
+			status=["易伤 +50","增幅 ×1","三连闪","免伤就绪" if roze.ward else "免伤 %ds"%ceili(roze.ward_time)][roze.sealed.size()]
+		if roze.barrier>0: status="盾 %d"%ceili(roze.barrier)
+		if roze.fusion: status="蓄能 %.1f"%roze.fusion
+		elif roze.linked: status="坍缩中"
+		elif roze.disabled: status="停机 %.1f"%roze.disabled
+		label(451,47,status,13,MINT)
+	elif support:
+		label(356,47,"LINK ×%d"%support.links,14,GOLD)
+		label(434,47,"0  露世" if not support.cooldown else "露世 %ds"%ceili(support.cooldown),14,Color("ff92c4") if not support.cooldown else DIM)
+	else:
+		label(371,47,"护盾 %ds"%ceili(barrier_time) if barrier_time else ("护盾就绪" if barrier_ready else "护盾待充"),13,MINT if barrier_ready else DIM)
+		label(446,47,"脱离已用" if revived else "脱离就绪",13,DIM if revived else GOLD)
 	label(120,72,"HP",14)
 	label(120,94,"EN",14)
 	bar(154,59,290,13,hp/MAX_HP,MINT)
 	bar(154,83,290,9,energy/MAX_EN,Color("46baff"))
 	if kit.form==3 and melee: box(250,81,2,13,GOLD)
-	if not barrier_time: box(154+290*BARRIER_COST/MAX_EN,81,2,13,MINT)
+	if not roze and not barrier_time and (not support or support.called): box(154+290*BARRIER_COST/MAX_EN,81,2,13,MINT)
 	mid(483,72,ceili(hp),16)
 	mid(483,94,int(energy),15,ICE)
 	disc(Vector2(63,155),36,PANEL)
@@ -948,6 +988,17 @@ func hud():
 		var accent=tint if fixed else (GOLD if kit.grave.size()>=3 else MINT)
 		panel(x,115,99,76,PANEL,accent)
 		label(x+61,141,["1","2","3","4"][i],19,accent)
+		if roze and i in roze.sealed:
+			mid(x+49,175,"封锁",16,RED)
+			continue
+		if fixed and special_mount():
+			cooldown=roze.mounts[kit.form]
+			portrait(kit.form,Vector2(x+28,142),21)
+			var hint="5 泽克" if not kit.form else ("0 露世" if not roze.cooldown else "0 · %ds"%ceili(roze.cooldown))
+			mid(x+72,159,hint,12,GOLD)
+			var title=Rig.MOUNTS[kit.form] if not cooldown else "%.1f s"%cooldown
+			mid(x+49,184,"已完全解放" if roze.sealed.size()==3 else title,15,WHITE)
+			continue
 		if card>=0:
 			paint_art(card,Vector2(x+28,142),44)
 			var cost=Kit.MOUNT_COST if fixed else Kit.HAND_COST
@@ -976,8 +1027,14 @@ func hud():
 		var price=dash_price()
 		if price:
 			mid(1076,53,"闪避 %.1fs  ·  %d EN"%[ceilf(cd("dash_cd")*10.)/10.,price],15,GOLD if energy>=price else DIM,180)
+		elif roze and kit.form==2:
+			var left=(3 if roze.sealed.size()>=2 else 2)-(roze.extra+1 if cd("dash_cd") else 0)
+			mid(1076,53,"闪避 ×%d"%left,17,MINT,160)
 		else: mid(1076,53,"闪避就绪",17,MINT,160)
-		var tag=pos+Vector2(0,86 if pos.y<620 else -92)
+		var tag=pos+Vector2(0,(110 if pos.y<600 else -115) if roze and kit.form in [0,2] else (86 if pos.y<620 else -92))
+		if cd("surge") and kit.form==3:
+			mid(tag.x,tag.y-18,"怒潮 +%d%%"%ceili(cd("surge")*75),15,ICE)
+			box(tag.x-39,tag.y+9,78.*cd("surge")*.5,2,MINT)
 		if ignition and kit.form==2: tag.y+=28. if pos.y<620 else -28.
 		panel(tag.x-42,tag.y-12,84,21,Color("0a192cce"))
 		var weapon=("B 模式" if melee else "A 模式") if kit.form else "剑术"
@@ -995,7 +1052,7 @@ func hud():
 	if resist:
 		var opacity=minf(1.,cd("resist_notice")*4.)
 		panel(541,691,358,33,Color(PANEL,opacity*.94))
-		mid(720,714,"它在抵抗我的「%s」攻击！"%Kit.FORMS[kit.form],17,Color(GOLD,opacity),348)
+		mid(720,714,"它在抵抗我的「%s」攻击！"%frame_name(kit.form),17,Color(GOLD,opacity),348)
 	var accent=(AZ_VIOLET if phase==1 else AZ_PINK) if az else RED
 	panel(144,730,1152,62,PANEL,accent)
 	if az:
@@ -1062,19 +1119,39 @@ func select_ui():
 	if menu=="wheel":
 		disc(Vector2(720,400),91,PANEL)
 		ring(Vector2(720,400),93,GOLD,2)
-		mid(720,397,"即时换装",24)
-		mid(720,429,"1 — 4   /   点击",16,GOLD)
+		mid(720,397,"LINK ×%d"%support.links if support else "即时换装",24)
+		mid(720,429,"点击换装" if support else "1 — 4   /   点击",16,GOLD)
 		for f in range(1,5):
 			var v=FORM_POS[f]
 			var c=Color(Kit.TINT[f])
 			var state=kit.blocked(f)
 			if (lesson==3 and f!=1) or (lesson==9 and f!=2): state="未开放"
 			panel(v.x-111,v.y-65,222,130,NAVY if wheel_pick(p)==f else PANEL,c)
-			portrait(f,v+Vector2(-67,-11),34)
+			portrait(f,v+Vector2(-67,-11),34,true)
 			mid(v.x+35,v.y-22,"%d  %s  ×%d"%[f,Kit.FORMS[f],kit.stock[f]],20,c)
-			mid(v.x+35,v.y+9,ROUTES[kit.form][f] if kit.form and f!=kit.form else Kit.TRAIT[f],14)
+			mid(v.x+35,v.y+9,ROUTES[kit.form][f] if kit.form and f!=kit.form and not roze else Kit.TRAIT[f],14)
 			mid(v.x,v.y+46,Kit.CARDS[kit.mounts[f]] if state=="" else state,16,GOLD if state else DIM)
-		mid(720,702,"右键取消    /    0 解甲拔刀    /    离场机甲自动整备",18,WHITE,600)
+		var hint="右键取消    /    0 解甲拔刀    /    离场机甲自动整备"
+		if support:
+			for tile in [SUPPORT_TILE,ZEKE_TILE]:
+				var z=tile==ZEKE_TILE
+				var active=roze and (kit.form==2)==z
+				var enabled=(roze and support.links>=2) if z else not support.cooldown
+				var origin=tile.position
+				var c=Color("ffc96b" if z else "ff82c5")
+				panel(origin.x,origin.y,tile.size.x,tile.size.y,NAVY if tile.has_point(p) or active else PANEL,c)
+				portrait(2 if z else 0,origin+Vector2(43,52),33,false,[ZEKE_ART,Rect2(488,12,280,280)] if z else [ROZE_PORTRAIT,ROZE_FACE])
+				mid(origin.x+151,origin.y+38,"5  泽克" if z else "0  露世",21,c)
+				mid(origin.x+151,origin.y+65,"LINK ≥ 2   −1" if z else "LINK +1",15,ICE)
+				var state=("需要露世出战" if z else "冷却 %.1f 秒"%support.cooldown)
+				if enabled: state="点击装备" if z else ("点击召唤" if support.called else "召唤并回满生命")
+				if active: state="已装备" if z else "已出战"
+				mid(origin.x+117,origin.y+102,state,16,MINT if active else (WHITE if enabled else DIM))
+			var call="0  露世支援" if not support.cooldown else "0  露世冷却 %ds"%ceili(support.cooldown)
+			if roze and not kit.form: call="露世已出战"
+			var link="泽克已装备" if roze and kit.form==2 else "5  露世 → 泽克    −1 LINK"
+			hint=call+"     /     "+link+"     /     1 – 4  零衣换装"
+		mid(720,702,hint,18,WHITE,780)
 		return
 	var recover=menu=="recover_form"
 	var title={"search":"交闪   /   检索魔法","recover_card":"回收魔法","recover_form":"回收机甲","base":"大力神基地  /  回收魔法"}[menu]
@@ -1095,7 +1172,7 @@ func select_ui():
 		var c=Color(Kit.TINT[id]) if recover else MINT
 		panel(x,y,r.size.x,r.size.y,Color("225074") if hover else NAVY,c)
 		var n=kit.used[id] if recover else (kit.deck.count(id) if menu=="search" else kit.grave.count(id))
-		if recover: portrait(id,Vector2(x+38,y+37),28)
+		if recover: portrait(id,Vector2(x+38,y+37),28,true)
 		else: paint_art(id,Vector2(x+38,y+37),58)
 		mid(x+148,y+45,("%s  ×%d"%[Kit.FORMS[id] if recover else Kit.CARDS[id],n]),17,c if hover else WHITE,159)
 		if hover: tip=Kit.TRAIT[id] if recover else Kit.DESC[id]
@@ -1131,6 +1208,8 @@ func builder():
 	panel(1130,673,178,54,MINT if total==20 else GOLD)
 	mid(1219,708,"确认  Enter" if total==20 else "请补满 20 张",18,INK)
 
+func encounter_help(): return ""
+
 func guide():
 	box(0,0,1440,810,Color("031226a9"))
 	panel(146,74,1148,672,PANEL,MINT)
@@ -1141,32 +1220,58 @@ func guide():
 		["W A S D","鼠标瞄准，Ctrl 低速，擦弹补给"],
 		["空格","提前闪避每剩 1 秒消耗 600 EN"],
 		["E","格挡反击  /  被抓后连按三次空格" if arena==Arena.ZEKE else "格挡后下一击 +40%，精准 +65%"],
-		["Caps Lock / X","切换 A / B 模式，零衣除外"],
+		["Caps Lock / X","切换 A / B 模式，本体除外"],
 		["左键 / 右键",["剑斩 / 蓄力重斩","自瞄 / 激光蓄力至 1.1 秒" if melee else "追踪导弹 / 爆裂弹","剑斩 / 爆炎十字" if melee else "火焰刀波 / 持续喷火","斩击 / 回旋水刃" if melee else "连射 / 蓄力水炮","重拳 / 蓄力重拳" if melee else "飞拳 / 飞拳散射"][kit.form]],
 		["左左右 / 左右左","瞬发满蓄重斩 / 回旋清弹"],
 		["Q → 1 – 4","先开轮盘再换装，Q → 0 解甲"],
 		["1   2   3   /   4","手牌 −150 EN / 机载 −450 EN"],
 	]
+	if support: rows[6][1]="1 – 4 零衣换装   /   0 露世   /   5 泽克"
+	if special_mount():
+		rows[7][1]="手牌 −150 EN / 机载不耗能" if not kit.form else "手牌 −150 EN / 歼星炮命中耗尽 EN"
+		if kit.form==0:
+			rows[4][1]="红刃连斩 / 蓄力重斩"
+		else:
+			rows[1][1]="连续闪避 %d 次，超出后消耗能量"%(3 if roze.sealed.size()>=2 else 2)
+			rows[4][1]="连斩 / 蓄力分裂刀波" if melee else "齐射 / 突进斩，满蓄 1.1 秒"
+			rows[5]=["三连斩" if melee else "满蓄命中","穿身追斩" if melee else "三机锁定激光"]
 	for i in rows.size():
 		label(198,207+i*49,rows[i][0],18,GOLD)
 		label(366,207+i*49,rows[i][1],17)
 	ln(677,173,677,611,Color("3c546e"))
-	label(712,205,"当前武装    /    "+Kit.FORMS[kit.form],22,MINT)
+	label(712,205,"当前武装    /    "+frame_name(kit.form),22,MINT)
 	for i in 4:
 		var id=kit.hand[i] if i<3 else kit.mounts[kit.form]
 		var y=264+i*91
+		if roze and i in roze.sealed:
+			label(786,y,"%d    已封锁，换装解除"%(i+1),18,RED)
+			continue
+		if i==3 and special_mount():
+			portrait(kit.form,Vector2(741,y+9),28)
+			label(786,y,"4    "+Rig.MOUNTS[kit.form]+("   50 s" if kit.form==0 else "   45 s"),19,GOLD)
+			label(786,y+34,"护盾 1500，5 秒内衰减至零" if kit.form==0 else "封一手牌，依次增伤、三闪、免伤并蓄能歼星炮",15)
+			continue
 		if id>=0: paint_art(id,Vector2(741,y+9),57)
 		label(786,y,["1","2","3","4"][i]+"    "+(Kit.CARDS[id] if id>=0 else "空槽"),19,GOLD)
 		if id>=0: label(786,y+34,Kit.DESC[id],14)
-	label(198,596,"格挡前 0.5 秒免伤，雫空衰减较慢。松开 E 满 0.3 秒恢复。",16,ICE)
+	var tip="格挡前 0.5 秒免伤，雫空衰减较慢。松开 E 满 0.3 秒恢复。"
+	if kit.form==3:
+		tip="受击后 2 秒内增伤衰减，斩击附带分裂巨浪，蓄力回旋三轮散射。" if melee else "轻击留下半透明水印，蓄力命中引爆水印。换装清除水印。"
+	elif kit.form==4:
+		tip="命中散出碎片，近战 5 – 6 发，蓄力重击 7 – 8 发，飞拳 1 – 3 发。"
+	elif roze and kit.form==2:
+		tip="第三次解放后蓄能 3 秒，锁定生命最高的敌人。解体后停机 10 秒。"
+	label(198,596,tip,15,ICE)
 	label(718,596,"牌库 %d    墓地 %d    回收 %d%%"%[kit.deck.size(),kit.grave.size(),supply],16,ICE)
-	label(198,628,"异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
+	label(198,628,"同色每五击    露世追爆  ·  泽克破衡    /    雫空减伤回能  ·  魁奈回血" if roze else "异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
 	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
-	label(198,681,"致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
-	if arena==Arena.AZALEA:
+	label(198,681,"露世每 60 秒可召唤，LINK +1。首次召唤回满生命，未召唤时致命伤自动呼叫。露世有 2 LINK 可按 5 换装泽克。" if support else "致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
+	if encounter_help():
+		label(198,718,encounter_help(),16,MINT)
+	elif arena==Arena.AZALEA:
 		label(198,718,"30% 换装    ·    镰刃内圈安全    ·    绕后破盾    ·    干扰波可打断双瞳齐射",17,AZ_VIOLET)
-	else: label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    Q → 0 解甲拔刀",17,DIM)
+	else: label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    "+("0 召唤露世" if support else "Q → 0 解甲拔刀"),17,DIM)
 	label(1010,718,"Backspace  返回整备",17,GOLD)
 
 func catalogue():
@@ -1274,7 +1379,7 @@ func range_hud():
 			action="换装 %s     手牌 %s     击毁训练机"%["完成" if summary.swaps else "待命","完成" if summary.hands else "待命"]
 	panel(34,662,1370,121,PANEL,MINT)
 	portrait(kit.form,Vector2(98,723),41)
-	label(156,708,Kit.FORMS[kit.form]+"   /   "+("B 模式" if melee else "A 模式") if kit.form else "零衣",20,WHITE)
+	label(156,708,frame_name(kit.form)+"   /   "+("B 模式" if melee else "A 模式") if kit.form else frame_name(0),20,WHITE)
 	bar(156,728,169,8,energy/MAX_EN,ICE)
 	label(156,762,"EN %d"%roundi(energy)+("    格挡 %d%%"%roundi(guard_factor()*100) if guarding else ""),15,DIM)
 	if lesson>=7:
