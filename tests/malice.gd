@@ -75,16 +75,19 @@ func court_chain():
 	var initial=g.boss_hp
 	g.strike(1000,0,true)
 	var normal=initial-g.boss_hp
+	check(initial==77400.,"first phase hull")
 	for fraction in a.SUMMON:
 		g.boss_hp=a.max_life*fraction
 		a.thresholds(g)
-		check(a.pawn and g.mobs.size()==1,"one pawn at threshold")
+		check(a.pawns.size()==1 and g.mobs.size()==1,"one pawn at threshold")
+		var guard=a.pawns[0]
+		check(guard.max_hp==a.PAWN_HP[guard.unit-a.RABBIT]*1.5,"first phase pawn hull")
 		initial=g.boss_hp
 		g.strike(1000,0,true)
 		check(absf((initial-g.boss_hp)/normal-.22)<.01,"body damage reduced")
-		g.hit_unit(a.pawn,1e6)
+		g.hit_unit(guard,1e6)
 		a.thresholds(g)
-		check(not a.pawn and g.mobs.is_empty(),"pawn retired")
+		check(not a.pawns and g.mobs.is_empty(),"pawn retired")
 		a.pause_spawn=0.
 	check(a.summons.size()==3 and a.deck.slice(0,3)==a.summons,"three drawn without replacement")
 	g.strike(1e7,0,true)
@@ -95,18 +98,26 @@ func court_chain():
 	for fraction in a.SUMMON:
 		g.boss_hp=a.max_life*fraction
 		step(1)
-		var first=a.pawn.unit
-		check(a.queue.size()==1 and a.queue[0]!=first and g.mobs.size()==1,"distinct pair, no overlap")
-		check(a.pawn.hp>a.PAWN_HP[first-2],"fortified")
-		g.hit_unit(a.pawn,1e7)
+		check(a.pawns.size()==2 and g.mobs.size()==2 and not a.queue,"simultaneous pair")
+		var first=a.pawns[0]
+		var second=a.pawns[1]
+		check(first.unit!=second.unit and first.p.distance_to(second.p)>300.,"distinct guards and lanes")
+		for m in a.pawns:
+			check(is_equal_approx(m.max_hp,a.PAWN_HP[m.unit-a.RABBIT]*1.38),"original queen guard hull")
+		var wait=a.king.left
+		step(60)
+		check(a.king.mode=="wait" and absf(wait-a.king.left-.24)<.01,"queen slows while both guard")
+		g.hit_unit(second,1e7)
 		step(1)
-		check(not a.pawn and a.queue.size()==1,"pause between paired pawns")
-		step(65)
-		check(a.pawn and a.pawn.unit!=first and g.mobs.size()==1,"second pawn enters")
-		g.hit_unit(a.pawn,1e7)
+		check(a.pawns.size()==1 and a.pawns[0].unit==first.unit and a.guarded() and g.mobs.size()==1,"one remaining guard")
+		wait=a.king.left
+		step(24)
+		check(absf(wait-a.king.left-.4)<.01,"normal tempo after one kill")
+		g.hit_unit(first,1e7)
+		check(not a.guarded(),"damage reduction ends on final hit")
 		step(67)
 		drawn+=2
-		check(not a.pawn and a.summons.size()==drawn,"end of pair")
+		check(not a.pawns and a.summons.size()==drawn,"end of pair")
 	check(a.units_down==9 and a.king.unit==a.HEART,"nine kills, no second phase switches")
 	g.strike(1e7,0,true)
 	step(1)
@@ -115,6 +126,21 @@ func court_chain():
 	check(g.screen=="win" and g.finale==0,"skip victory effect")
 	key(KEY_ENTER)
 	check(g.screen=="fight" and g.phase==1 and g.court.units_down==0,"retry cleanly")
+	a=g.court
+	a.arrival=0.
+	a.shift(g,true)
+	a.switch_left=0.
+	g.boss_hp=a.max_life*.19
+	step(1)
+	check(a.pawns.size()==2 and a.queue.size()==2,"burst damage queues whole pairs")
+	for m in a.pawns: g.hit_unit(m,1e6)
+	step(1)
+	check(a.pawns.is_empty() and a.queue.size()==2,"double kill pauses next wave")
+	step(64)
+	check(a.pawns.size()==2 and a.queue.size()==1,"next pair draws together")
+	g.hit_unit(a.pawns[0],1e6)
+	step(75)
+	check(a.pawns.size()==1 and a.queue.size()==1,"no early reinforcements")
 	g.hp=0.
 	g.court.arrival=0.
 	step(1)
@@ -124,10 +150,98 @@ func court_chain():
 	g.easy_mode=true
 	g.start_malice()
 	g.court.arrival=0.
+	check(g.boss_hp==77400.,"easy first phase hull")
+	g.boss_hp*=.77
+	g.court.thresholds(g)
+	var easy_guard=g.court.pawns[0]
+	check(easy_guard.hp==g.court.PAWN_HP[easy_guard.unit-g.court.RABBIT]*1.5,"easy pawn hull")
 	g.strike(1e7,0,true)
 	step(1)
-	check(g.screen=="win" and g.phase==1,"easy ends directly")
+	check(g.screen=="fight" and g.phase==2 and g.court.king.unit==a.HEART,"easy coronation")
+	step(167)
+	g.strike(1e7,0,true)
+	step(1)
+	check(g.screen=="win","easy two phase victory")
 	g.easy_mode=false
+
+func setup_pair(left,right):
+	g.start_malice()
+	var a=g.court
+	a.arrival=0.
+	a.shift(g,true)
+	a.switch_left=0.
+	g.timers.inv=400.
+	a.take_turn(a.king,"tell",.1)
+	a.summon(g,left)
+	a.summon(g,right)
+	check(a.king.mode=="wait","pair interrupts queen wind-up")
+	return a
+
+func pair_attacks():
+	# Every possible pair uses its full action deck on both difficulties.
+	for easy in [false,true]:
+		g.easy_mode=easy
+		for left in range(2,5):
+			for right in range(left+1,6):
+				var a=setup_pair(left,right)
+				var order=[]
+				var queen_casts=0
+				var last_threat=-1.
+				var overlap=false
+				var shortest_gap=INF
+				for frame in 2700:
+					step(1)
+					if a.king.mode=="cast" and a.king.left==a.king.span: queen_casts+=1
+					var active=false
+					for pawn in a.pawns:
+						if pawn.mode=="wait": continue
+						if pawn.unit!=a.pawn_turn: overlap=true
+						if pawn.left==pawn.span:
+							if pawn.mode=="tell" and last_threat>=0.:
+								shortest_gap=minf(shortest_gap,a.clock-last_threat)
+							if pawn.mode=="cast": order.append(pawn.unit)
+						active=true
+					for trap in a.traps:
+						if trap.owner==a.HEART: continue
+						if trap.owner!=a.pawn_turn: overlap=true
+						active=true
+					for s in g.shots:
+						if s.get("suit",-1) not in [left,right]: continue
+						if s.suit!=a.pawn_turn: overlap=true
+						active=true
+					if active: last_threat=a.clock
+					if order.size()==7: break
+				var tag=str([easy,left,right])
+				check(order==[left,right,left,right,left,right,left],"strict turn order "+tag+str(order))
+				check(not overlap and shortest_gap>=a.HANDOFF_GAP-.02,"separate wind-ups, traps and volleys "+tag)
+				check(queen_casts>0 and queen_casts<=3,"queen still attacks at slower pace "+tag)
+	g.easy_mode=false
+	# A stun delays the lead, and the waiting pawn cannot steal its turn.
+	var a=setup_pair(g.Court.RABBIT,g.Court.CAT)
+	var lead=a.pawns[0]
+	var reserve=a.pawns[1]
+	lead.combo=[0]
+	lead.stun=1.3
+	step(100)
+	check(lead.mode=="wait" and reserve.mode=="wait","stun respected by both")
+	step(165)
+	check(a.passing and a.traps and reserve.mode=="wait","late clock still owns turn")
+	g.hit_unit(lead,1e6)
+	step(1)
+	check(a.pawn_turn==-1 and not a.passing and not a.traps and not g.shots.any(func(s):return s.has("guard_owner")),"death retires delayed effects")
+	step(36)
+	check(reserve.mode=="tell","survivor takes over")
+	a=setup_pair(g.Court.CAT,g.Court.HARE)
+	step(74)
+	g.hit_unit(a.pawns[1],1e6)
+	step(35)
+	check(a.pawns[0].mode=="cast" and a.pawn_turn==-1,"losing reserve preserves current attack")
+	a=setup_pair(g.Court.CAT,g.Court.HARE)
+	a.arc(g,a.CAT,g.boss,Vector2.LEFT,3,.5,230.)
+	a.arc(g,a.CAT,g.boss,Vector2.LEFT,3,.5,230.,-.54,0.,true)
+	a.bullet(g,a.HEART,g.boss,Vector2.LEFT,270.)
+	a.clear_volley(g,a.CAT)
+	check(g.shots.size()==4 and g.shots.back().suit==a.HEART,"handoff preserves queen and same-suit sentry shots")
 
 func water():
 	g.start_lab()
@@ -186,12 +300,14 @@ func star():
 	g.court.arrival=0.
 	g.court.king.unit=g.court.RED
 	g.court.king.left=22.
+	# The cannon triggers a random reinforcement. Keep this cooldown test alive for its full duration.
+	g.timers.inv=15.
 	g.easy_mode=false
 	key(KEY_Q)
-	click(g.SUPPORT_TILE.get_center())
+	click(g.sector_pos(0))
 	check(g.roze and g.roze.links==2 and not g.menu,"support avatar")
 	key(KEY_Q)
-	click(g.ZEKE_TILE.get_center())
+	click(g.sector_pos(5))
 	check(g.kit.form==2 and g.roze.links==1 and not g.menu,"Zeke avatar")
 	for i in 3:
 		g.roze.mounts[2]=0.
@@ -215,7 +331,7 @@ func star():
 	check(projectiles("umbra").size()>=15 and not g.payload.fields,"delayed starburst")
 	check(g.roze.disabled>9.8,"ten seconds after collapse")
 	step(602)
-	check(not g.roze.disabled,"drone recovery")
+	check(g.screen=="fight" and not g.roze.disabled,"drone recovery")
 
 func change_during_charge():
 	g.start_lab()
@@ -249,7 +365,7 @@ func attacks():
 		if id==6:
 			a.shift(g,true)
 			a.switch_left=0.
-		var who=a.pawn if a.pawn else a.king
+		var who=a.pawns[0] if a.pawns else a.king
 		who.unit=id
 		a.switch_in=120.
 		var seen=[]
@@ -257,8 +373,8 @@ func attacks():
 			step(1)
 			if who.mode=="cast" and who.move not in seen: seen.append(who.move)
 		check(seen.size()==a.SKILLS[id].size(),"complete action deck "+str(id))
-		if a.pawn:
-			g.hit_unit(a.pawn,1e6)
+		if a.pawns:
+			g.hit_unit(a.pawns[0],1e6)
 			step(1)
 		check(g.shots.size()<200 and a.traps.size()<40,"bounded projectiles")
 
@@ -282,6 +398,7 @@ func run():
 	star()
 	change_during_charge()
 	attacks()
+	pair_attacks()
 	g.free()
 	print("MALICE ",checks," failures ",failures)
 	quit(int(failures>0))

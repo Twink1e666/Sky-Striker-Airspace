@@ -75,8 +75,11 @@ func _input(event):
 
 func encounter_help():
 	if not court: return super()
-	if phase==2: return "红心皇后不再免疫，兵卒成对抽取、依次登场。击破兵卒可解除本体的 78% 减伤。"
+	if phase==2: return "双卒轮流出招，金边标示出招方。击破一名后皇后提速，全灭解除 78% 减伤。"
 	return "用远程攻击红棋，用近战攻击白棋。切换硬直期间两类攻击均有效。兵卒在场时本体减伤 78%。"
+
+func clean_flight():
+	return (court!=null or run_kind!="") and not lab and lesson<0
 
 func easy_boss():
 	return not court.hard if court else super()
@@ -85,7 +88,7 @@ func fighter_radius():
 	return (81. if phase==2 else 65.) if court else super()
 
 func vulnerable_hp():
-	if court and court.hard and phase==1: return maxf(0.,boss_hp-court.max_life*Court.CORONATION)
+	if court and phase==1: return maxf(0.,boss_hp-court.max_life*Court.CORONATION)
 	return super()
 
 func rejects(source):
@@ -100,7 +103,7 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 			court.last_lock=.39
 			fx("impact",boss, Court.HUES[court.king.unit],93,.19)
 		return
-	if court.pawn and court.pawn.hp>0:
+	if court.guarded():
 		dmg*=.22
 		poise*=.35
 	var before=boss_hp
@@ -415,8 +418,9 @@ func court_piece(a,minor):
 		var next=1-id
 		draw_arc(at,113.,-PI/2,-PI/2+TAU*court.warning,48,Court.HUES[next],4.,true)
 		token(at+Vector2(0,-115),next,0.,.82,Court.HUES[next])
-	if not minor and court.pawn:
-		draw_dashed_line(at,court.pawn.p,Color(GILT,.51),2.,9.)
+	if not minor and court.pawns:
+		for pawn in court.pawns:
+			draw_dashed_line(at,pawn.p,Color(GILT,.51),2.,9.)
 		plasma(23,at,227,227,Color(GILT,.74))
 	if id==Court.RABBIT and tell: dial(at,88.,Color(GILT,.65),-t*8.)
 	if id==Court.HARE and tell: keyway(at+a.aim*74.,22.+17.*u,c,u)
@@ -435,8 +439,14 @@ func court_piece(a,minor):
 		cast_signature(a,at,c,u)
 	if minor:
 		var y=at.y+99. if at.y<590 else at.y-107.
+		if court.pawns.size()==2:
+			var other=court.pawns[1-a.slot]
+			if absf(at.x-other.p.x)<195. and absf(at.y-other.p.y)<255.:
+				if at.y<other.p.y and at.y>153. and (at.x>650. or at.y>318.): y=at.y-107.
+				elif at.y>=other.p.y and at.y<613.: y=at.y+99.
 		var x=clampf(at.x,103.,1332.)
 		box(x-83,y-22,166,30,Color("0e0c22da"))
+		if court.pawn_turn==id: draw_rect(Rect2(x-83,y-22,166,30),GILT,false,1.8,true)
 		mid(x,y-4,Court.NAMES[id]+("  ·  "+Court.SKILLS[id][a.move] if tell else ""),14,c,164)
 		box(x-81,y+2,162.*maxf(0.,a.hp/a.max_hp),4,c)
 
@@ -510,7 +520,7 @@ func ace_world():
 		return
 	for e in court.trails: sprite_piece(e.unit,2,e.p,e.face,0.,1.,Color(Court.HUES[e.unit],e.life*2.4))
 	court_piece(court.king,false)
-	if court.pawn: court_piece(court.pawn,true)
+	for pawn in court.pawns: court_piece(pawn,true)
 	for e in court.fallen: draw_deal(e.p,e.unit,e.life/.58,e.face,true)
 	for h in court.traps: trap_art(h)
 
@@ -527,11 +537,12 @@ func ace_hud():
 	if court.warning: hint="即将切换   →   "+Court.NAMES[1-id]
 	if court.switch_left>0: hint="红心加密中" if phase==2 and court.switch_left>1.2 else "切换硬直   ·   全攻击有效"
 	if court.last_lock>0: hint="无效   /   "+hint
-	if court.pawn: hint+="     护卫 −78%"
+	if court.pawns.size()==2: hint="双卒轮攻  ·  皇后出招减缓     护卫 −78%"
+	elif court.pawns: hint+="     护卫 −78%"
 	panel(144,730,1152,63,Color("100b21f7"),c)
 	suit(Vector2(176,753),11,id,c)
 	label(199,759,"码丽丝  /  "+Court.NAMES[id],19)
-	mid(609,759,hint,16,GILT if court.warning or court.switch_left>0 or court.pawn else c,410)
+	mid(609,759,hint,16,GILT if court.warning or court.switch_left>0 or court.pawns else c,410)
 	if a.mode=="tell": mid(898,759,Court.SKILLS[id][a.move],16,c,156)
 	else: mid(898,759,("HARD   " if court.hard else "EASY   ")+"0%d"%phase,15,ICE,156)
 	bar(977,747,192,8,cd("broken")/break_duration() if cd("broken") else stagger/BREAK_LIMIT,GILT)
@@ -539,9 +550,45 @@ func ace_hud():
 	bar(166,766,1108,13,boss_hp/court.max_life,c)
 	for j in range(court.waves,Court.SUMMON.size()):
 		box(166+1108*Court.SUMMON[j],765,3,15,GILT)
-	if phase==1 and court.hard: box(166+1108*Court.CORONATION,765,3,15,WHITE)
+	if phase==1: box(166+1108*Court.CORONATION,765,3,15,WHITE)
 	if court.warning: box(154,729,1132*court.warning,3,Court.HUES[1-id])
 
+
+func card_soldier(m):
+	var id=m.card_suit
+	var c=Color("77d8ff") if m.ally else Court.HUES[id]
+	var tell=not m.stun and m.fire<.82 and not m.ally
+	var k=1.-clampf(m.fire/.82,0.,1.)
+	if tell:
+		if id==Court.HARE: dial(m.p,48.,c,t*3.)
+		else:
+			var axis=m.vector
+			draw_dashed_line(m.p,m.p+axis*794.,Color(c,.6),1.5,10)
+		ring(m.p,50.-7.*k,c,2.,-PI/2,TAU*k-PI/2)
+	var beat=sin(m.age*7.)
+	draw_set_transform(m.p,.095*beat if not tell else -.14*k,Vector2(1.-.09*absf(beat),1))
+	for side in [-1,1]:
+		var x=side*13
+		ln(x,22,x-3*side,37+4*beat*side,GILT,5)
+		box(x-9,33+4*beat*side,14,8,INK)
+		var y=6+side*6*beat-13*k
+		ln(x,4,31*side,y,GILT,5)
+		disc(Vector2(31*side,y),6,WHITE)
+		if side==1:
+			ln(35,y+25,35,y-36,GILT,3)
+			poly([28,y-28,35,y-49,42,y-28,35,y-23],c)
+	for j in 3:
+		var r=Rect2(-22+j*2,-31+j*2,44-j*4,62-j*4)
+		draw_rect(r,[INK,GILT,Color("ffefdc")][j])
+	suit(Vector2(0,10),13.,id,c.darkened(.19))
+	for side in [-1,1]: suit(Vector2(13*side,21*side),4.,id,INK)
+	poly([-19,-14,0,-23,19,-14,14,-3,0,0,-14,-3],INK)
+	for side in [-1,1]: ln(side*5,-9,side*11,-12,c,3)
+	if m.stun or fposmod(m.age,2.)<.2:
+		for j in 4:
+			box(-28+sin(t*32.+j)*12,j*13-20,27,3,Color(c,.8))
+	reset_view()
+	bar(m.p.x-25,m.p.y-52,50,4,m.hp/m.max_hp,c)
 
 func draw_suit_shot(s):
 	var c=Court.HUES[s.suit]

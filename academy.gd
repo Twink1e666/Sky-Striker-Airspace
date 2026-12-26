@@ -12,7 +12,7 @@ const LESSONS=[
 	["两种魔法","1   +   4","用 1 发射虎鲨炮，再按 4 发动飒天的矢量冲击波。","手牌消耗 150 EN，机载消耗 450 EN 并独立冷却。3 秒内连放会连锁。",[0]],
 	["检索与打断","1   →   选择   →   1","按 1 发动交闪，点选干扰波。主炮蓄力时再按 1 打断。","干扰波只能打断蓄力中的主炮，成功后敌机会暂时获得抗性。",[2]],
 	["燎里追击","Q → 2 → 4 → 左键","按 Q 再按 2 换燎里，按 4 点燃刀刃，贴近后用左键斩中。","燎里强化斩会发射中距刀波，击中目标时爆炸。",[6]],
-	["回收补给","G   →   选择飒天","本节已备好回收进度。按 G 洗回墓地魔法，点选飒天修复库存。","打出手牌、弹反和近战终结都会积累进度。墓地满 12 张也能启动。",[11]],
+	["换装协同","G   →   选择飒天","本节已备好回收进度。按 G 洗回墓地魔法，点选飒天修复库存。","打出手牌、弹反和近战终结都会积累进度。墓地满 12 张也能启动。",[11]],
 	["实战演练","Q 选装   /   1 – 3 出牌   /   左键","换装一次，打出一张手牌，击毁训练机。注意躲避弹幕。","试试飒天追踪与虎鲨炮。完成训练后，立即拦截入侵机群。",[10,12]]
 ]
 const SAGES=["慈爱之贤者   西埃拉","武之贤者   阿卡丝","智之贤者   希默尔"]
@@ -32,7 +32,8 @@ const TRANSMISSIONS=[
 ]
 const GATES=[Vector2(526,333),Vector2(843,548),Vector2(601,462)]
 const TRIAL_HP=3600.0
-const NEXT_RECT=Rect2(521,587,398,65)
+const NEXT_RECT=Rect2(394,668,652,90)
+var finish_age=0.
 var checkpoint=0
 var lesson=-1
 var successes=0
@@ -65,12 +66,25 @@ func graduate():
 		var file=ConfigFile.new()
 		file.set_value("academy","next",checkpoint)
 		progress_error=file.save(progress_path())!=OK
+	finish_age=0.
 	screen="reward"
 	close_select()
 	cutin_left=0
 	hitstop=0
 	shake=0
 	audio.cue("parry")
+
+func _process(delta):
+	super(delta)
+	if screen!="reward": return
+	var dt=minf(delta,.05)
+	finish_age+=dt
+	if finish_age>1.6: return
+	t+=dt
+	for k in timers: timers[k]=maxf(0.,timers[k]-dt)
+	for e in effects: e.life-=dt
+	effects=effects.filter(func(e):return e.life>0)
+	shots.clear()
 
 func begin(use_preview=false):
 	audio.reset_score()
@@ -155,6 +169,7 @@ func _input(event):
 			screen="build"
 		return
 	if lesson>=0 and screen=="fight":
+		if lesson==10 and successes and key==KEY_G: return
 		if key in [KEY_TAB,KEY_ESCAPE] or menu!="" or cutin_left>0:
 			super(event)
 			return
@@ -165,13 +180,14 @@ func _input(event):
 			if key==KEY_G and lesson!=10: return
 			if key==KEY_SPACE and lesson!=5: return
 			if key==KEY_E and lesson!=6: return
-			if key==KEY_Q and lesson not in [3,9]: return
+			if key==KEY_Q and lesson not in [3,9] and not (lesson==10 and successes==2): return
 			if key in [KEY_X,KEY_CAPSLOCK] and lesson!=2: return
 			if key in HAND_KEYS and lesson not in [7,8,9]: return
-			if event is InputEventMouseButton and lesson not in [1,2,9]: return
+			if event is InputEventMouseButton and lesson not in [1,2,9,10]: return
 	super(event)
 
 func change_form(f,immediate=false):
+	if lesson==10 and (successes!=2 or f!=4): return
 	if lesson in [3,9] and f!=(1 if lesson==3 else 2):
 		say("本节请选择"+Kit.FORMS[1 if lesson==3 else 2])
 		return
@@ -186,7 +202,8 @@ func direction():
 	return Vector2(0,v.y) if lesson in [1,4] else v
 
 func attack(heavy,charged):
-	if lesson>=0 and lesson not in [1,2,9,11]: return
+	if lesson==10 and (not successes or heavy): return
+	if lesson>=0 and lesson not in [1,2,9,10,11]: return
 	super(heavy,charged)
 
 func cut_contact():
@@ -212,8 +229,8 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		say("擦到红弹了，等红线亮起再上下移动。",1.3)
 	elif lesson==5 and was_dashing: practice_hit=true
 	elif lesson==6 and cd("block_glow")>0: practice_hit=true
-	elif lesson==5: say("等红弹飞到金色区域再按空格。",1.1)
-	elif lesson==6: say("重新按住 E，等红弹碰到盾牌。",1.1)
+	elif lesson==5: say("等红弹飞入金色区域再闪避",1.1)
+	elif lesson==6: say("松开后重新格挡，等红弹碰到盾牌",1.1)
 	hp=MAX_HP
 
 func drill_round(dt):
@@ -294,8 +311,24 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 				kit.deck=[3]
 				kit.slots[0]=0
 		10:
-			if summary.arms and summary.recover==3: graduate()
-			elif menu=="" and summary.recover>0: train(10)
+			if not successes:
+				if summary.arms and summary.recover==3:
+					successes=1
+					kit.unlock()
+					cursor_at=boss
+				elif menu=="" and summary.recover>0: train(10)
+			elif successes==1 and active_marks(boss_mark).has(3):
+				successes=2
+			elif successes==2:
+				var marks=active_marks(boss_mark)
+				if marks.has(3) and marks.has(4): graduate()
+				elif not marks.has(3):
+					close_select()
+					boss_mark.clear()
+					kit.equip(3)
+					kit.unlock()
+					shots.clear()
+					successes=1
 		11:
 			if boss_hp<=0:
 				if summary.swaps>0 and summary.hands>0: graduate()

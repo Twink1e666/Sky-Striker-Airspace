@@ -56,7 +56,9 @@ func transitions():
 	for f in [1,2,3,4]:
 		g.kit.form=f
 		g.strike(5,0)
-	check(g.phase==2 and g.boss_hp==84000 and g.boss_mark.is_empty(),"true damage triggers transition")
+	check(g.phase==1 and g.boss_hp>10960. and g.boss_mark.marks.size()==4,"four marks accumulate without bypassing health gate")
+	g.strike(3000.,0,true)
+	check(g.phase==2 and g.boss_hp==84000 and g.boss_mark.is_empty(),"transition clears marks")
 	fresh()
 	g.boss_hp=9010
 	g.ignite_enemy(null)

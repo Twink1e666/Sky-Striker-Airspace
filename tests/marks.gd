@@ -20,104 +20,35 @@ func mark_lifetime():
 	g.hit_unit(a,100)
 	check(a.marks[1]==36. and a.mark_ready[1]==48.,"ready exactly 24 seconds from application")
 
-func water_source():
-	setup(3)
+func synergy():
+	setup(1)
 	var a=g.mobs[0]
 	g.hit_unit(a,10)
-	check(g.incoming_scale(a)==1.,"water does not shield itself")
-	g.fire_pattern(a)
-	g.fit(1)
-	check(is_equal_approx(g.incoming_scale(g.shots[0].emitter),.8),"launched bullet remembers the marked drone")
-	check(g.incoming_scale({})==1. and g.incoming_scale(null)==1.,"other drones and boss unaffected")
-	g.energy=0.
-	g.hit_unit(a,10)
-	check(g.energy==30.,"water restores energy")
-	g.shots=[g.shots[0]]
-	g.shots[0].p=g.pos
-	g.update_shots(.001)
-	check(g.hp==1300,"marked drone pellet deals 200")
-	g.timers.clear()
-	a.role="sniper"
-	a.vector=a.p.direction_to(g.pos)
-	g.fire_pattern(a)
-	check(g.hp==1020,"marked sniper deals 280")
-
-func boss_marks():
+	for f in [2,3,4,0]:
+		g.t+=1.
+		var n=a.marks.size()
+		var before=a.hp
+		var expiry=a.marks[1]
+		g.fit(f)
+		g.hit_unit(a,100)
+		check(is_equal_approx(before-a.hp,100+30*n),"additive cross-form bonus")
+		check(a.marks[1]==expiry+3. and a.mark_ready[1]==24.,"extends expiry only")
+		before=a.hp
+		g.hit_unit(a,100)
+		check(is_equal_approx(before-a.hp,100+30*n) and a.marks[1]==expiry+3.,"no self bonus or repeated extension")
+	check(a.marks.size()==5,"no fourth-mark consumption")
+	g.t=24.
+	check(g.active_marks(a).is_empty(),"all extensions bounded")
 	g.start_lab(1)
 	g.fit(0)
-	g.timers.clear()
 	g.strike(80.,0.)
 	g.fit(2)
 	g.energy=0
 	g.hp=900
 	var before=g.boss_hp
 	g.strike(80.,40.)
-	check(before-g.boss_hp==90. and g.stagger==50.,"Raye half wind and half fire")
-	check(g.energy==15. and g.hp==907.5 and is_equal_approx(g.incoming_scale(null),.9),"Raye half water and earth")
-	g.fit(4)
-	g.strike(80.,40.)
-	check(g.boss_mark.marks.keys()==[0,2,4] and g.stagger==120.,"third mark arms without consuming earlier marks")
-	g.strike(46.,0.,false,null,false,"burn",2)
-	check(g.boss_mark.marks.size()==3,"burn cannot consume marks")
-	g.strike(80.,40.)
-	check(g.boss_mark.marks.size()==3 and g.stagger==190.,"same color cannot supply a fourth mark")
-	g.fit(1)
-	before=g.boss_hp
-	g.energy=0
-	g.hp=900
-	g.strike(80.,40.)
-	check(g.boss_mark.marks.is_empty() and before-g.boss_hp==3140. and g.stagger==290.,"fourth distinct color doubles all four weights and adds true damage")
-	check(g.energy==30. and g.hp==945. and is_equal_approx(g.incoming_scale(null),.8),"doubled healing, energy and debuff")
-	g.strike(80.,40.)
-	check(g.boss_mark.marks.is_empty() and g.stagger==330.,"no repeated burst or cooldown reset")
-	g.t+=3.
-	check(g.incoming_scale(null)==1.,"detonation debuff expires")
-
-func fourth_color():
-	for form in 5:
-		setup(1)
-		var target=g.mobs[0]
-		var colors=[1,2,3,4] if form else [0,1,3,4]
-		for f in colors:
-			if f==form: continue
-			g.fit(f)
-			g.hit_unit(target,10)
-		g.fit(form)
-		g.energy=0
-		g.hp=1000
-		var before=target.hp
-		g.hit_unit(target,100)
-		check(before-target.hp==(3150. if form else 3175.) and target.marks.is_empty(),"fourth color %d detonates immediately"%form)
-		check(g.energy==(60. if form else 90.) and g.hp==(1030. if form else 1045.),"includes fourth mark rewards")
-		check(is_equal_approx(g.incoming_scale(target),.6 if form else .4),"water burst weakens only this target")
-		check(target.mark_ready[form]==24.,"triggering mark also goes on cooldown")
-
-	setup(1)
-	for f in [1,2,4]:
-		g.fit(f)
-		g.hit_unit(g.mobs[0],10)
-	g.fit(0)
-	g.hit_unit(g.mobs[0],10,4)
-	check(g.mobs[0].marks.keys()==[1,2,4],"late projectile does not add a new color")
-	g.t=12.
-	g.hit_unit(g.mobs[0],10)
-	check(g.mobs[0].marks.keys()==[0],"expired marks cannot count towards a burst")
-
-	# Against HAMP the ordinary hit is reduced by both mode and plating.
-	for broken in [false,true]:
-		g.start_lab(2)
-		g.mode=1
-		g.plating=1300
-		g.timers.clear()
-		for f in [1,2,3]:
-			g.fit(f)
-			g.strike(10.,0.,false,g.boss.y,false,"gun")
-		g.fit(4)
-		if broken: g.timers.broken=2.
-		var before=g.boss_hp
-		g.strike(100.,0.,false,g.boss.y,false,"gun")
-		var ordinary=150.*(1.3 if broken else 1.16*.4)
-		check(is_equal_approx(before-g.boss_hp-ordinary,3000.),"true damage bypasses mitigation and vulnerability")
+	check(is_equal_approx(before-g.boss_hp,104.) and g.stagger==40.,"boss damage only")
+	check(g.energy==0 and g.hp==900,"no old sustain")
 
 func swap_timing():
 	for f in range(1,5):
@@ -203,9 +134,7 @@ func run():
 	g.audio.muted=true
 	g.show_intros=false
 	mark_lifetime()
-	water_source()
-	boss_marks()
-	fourth_color()
+	synergy()
 	swap_timing()
 	columns_and_modes()
 	await samples()

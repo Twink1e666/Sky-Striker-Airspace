@@ -345,7 +345,7 @@ func _draw():
 		if not menu and not cutin_left:
 			if arena==Arena.SWARM:
 				panel(232,742,976,42,PANEL,MINT)
-				mid(720,770,"F1 调试     R 重置     X 切模式     中键放木桩     Shift + 中键移除     "+("P 继续    . 单帧" if frozen else "P 暂停"),17,MINT,958)
+				mid(720,770,"F1 调试     R 重置     "+key_text(KEY_X)+" 切模式     中键放木桩     Shift + 中键移除     "+("P 继续    . 单帧" if frozen else "P 暂停"),17,MINT,958)
 			else:
 				panel(543,140,350,33,PANEL,MINT)
 				mid(718,163,"F1 调试    R 重置    "+("P 继续   . 单帧" if frozen else "P 暂停"),15,MINT)

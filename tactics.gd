@@ -50,6 +50,7 @@ func request_support(zeke=false,automatic=false):
 	if roze: reservoir=0
 
 func release_frame():
+	if arena==Arena.LEGACY: return
 	if not kit.form or kit.swap_cd>0 or cd("stun"): return
 	close_select()
 	if support: return

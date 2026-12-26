@@ -12,10 +12,16 @@ const SKILLS=[
 	["错位钥孔","钥匙串","三月狂欢"],
 	["红心加密","断头台","进程覆写","镜中奇缘"]]
 const PAWN_HP=[6300.,5650.,6650.,5840.]
+const PAWN_HEALTH_SCALE=[1.5,1.38]
+const DOUBLE_GUARD_RATE=.24
+const HANDOFF_GAP=.50
+const VOLLEY_FLIGHT=.85
 const SUMMON=[.78,.51,.25]
 const CORONATION=.055
 var king={}
-var pawn={}
+var pawns=[]
+var pawn_turn=-1
+var passing=false
 var queue=[]
 var deck=[RABBIT,CAT,MOUSE,HARE]
 var waves=0
@@ -25,7 +31,7 @@ var switch_in=0.
 var switch_left=0.
 var previous=-1
 var warning=0.
-var max_life=64500.
+var max_life=77400.
 var units_down=0
 var traps=[]
 var trails=[]
@@ -33,6 +39,9 @@ var arrival=1.55
 var clock=0.
 var hard=true
 var last_lock=0.
+var deal_in=10.
+var deal_index=0
+var pack=[RED,WHITE,CAT,HARE]
 var fallen=[]
 
 func actor(id,at):
@@ -84,6 +93,7 @@ func shift(g,crown=false):
 	g.fx("nova",king.p,HUES[king.unit],226,.58)
 	if not crown: return
 	g.phase=2
+	deal_in=7.5
 	max_life=87500.
 	g.boss_hp=max_life
 	g.old_health=max_life
@@ -95,7 +105,9 @@ func shift(g,crown=false):
 	g.timers.inv=maxf(g.cd("inv"),1.95)
 	g.timers.note=0.
 	g.mobs.clear()
-	pawn={}
+	pawns.clear()
+	pawn_turn=-1
+	passing=false
 	traps.clear()
 	trails.clear()
 	queue.clear()
@@ -105,46 +117,139 @@ func shift(g,crown=false):
 	g.audio.cue("boom")
 
 func summon(g,id):
+	var slot=pawns.size()
 	var at=Vector2(788,225 if king.p.y>=399 else 584)
-	if at.distance_to(g.pos)<245: at.x=1230 if g.pos.x<900 else 360
-	var health=PAWN_HP[id-RABBIT]*(1.38 if g.phase==2 else 1.)
-	g.spawn_drone(at,at,"fan",health,0,INF)
-	pawn=g.mobs.back()
+	if g.phase==2:
+		at.y=225. if slot==0 else 584.
+		for x in [788.,479.,1103.,191.,1268.]:
+			at.x=x
+			if at.distance_to(g.pos)>=245. and at.distance_to(king.p)>=222.: break
+	elif at.distance_to(g.pos)<245: at.x=1230 if g.pos.x<900 else 360
+	var health=PAWN_HP[id-RABBIT]*PAWN_HEALTH_SCALE[g.phase-1]
+	g.spawn_drone(at,at,"fan",health,slot,INF)
+	var pawn=g.mobs.back()
+	pawns.append(pawn)
 	pawn.merge(actor(id,at),true)
 	pawn.radius=47.
 	pawn.module=true
 	pawn.pawn=true
 	pawn.face=-1. if g.pos.x<=at.x else 1.
-	pawn.left=1.02
-	pawn.span=pawn.left
+	take_turn(pawn,"wait",1.02)
+	if g.phase==2 and slot==1: pawn_turn=pawns[0].unit
 	# A new pawn takes the lead. Never overlap its entrance with another wind-up.
-	if king.mode=="wait": king.left=maxf(king.left,2.15)
+	if pawns.size()==2 and king.mode=="tell": take_turn(king,"wait",2.15)
+	elif king.mode=="wait": king.left=maxf(king.left,2.15)
 	summons.append(id)
 	g.fx("nova",at,HUES[id],148,.53)
-	g.audio.cue("equip")
+	if slot==0: g.audio.cue("equip")
+
+# Both guards keep moving and can be targeted. Only the lead starts a wind-up.
+# The cast can finish well before the last trap, including a dash's return thread.
+func pass_turn(g):
+	if not passing: return
+	if traps.any(func(h): return h.owner==pawn_turn): return
+	# Give the last volley time to fly, including bullets released from a stopped clock.
+	for s in g.shots:
+		if s.get("guard_owner",-1)==pawn_turn and s.age<s.halt+VOLLEY_FLIGHT: return
+	clear_volley(g,pawn_turn)
+	var next=pawns[1] if pawns[0].unit==pawn_turn else pawns[0]
+	pawn_turn=next.unit
+	passing=false
+	take_turn(next,"wait",HANDOFF_GAP)
+
+func clear_volley(g,id):
+	g.shots=g.shots.filter(func(s): return s.get("guard_owner",-1)!=id)
+
+func guarded():
+	for pawn in pawns:
+		if pawn.hp>0: return true
+	return false
 
 func thresholds(g):
-	if pawn and pawn.hp<=0:
+	for i in range(pawns.size()-1,-1,-1):
+		var pawn=pawns[i]
+		if pawn.hp>0: continue
 		kill_orders(pawn.unit)
 		fallen.append({"unit":pawn.unit,"p":pawn.p,"face":pawn.face,"life":.58})
 		g.fx("nova",pawn.p,HUES[pawn.unit],140,.34)
 		g.audio.cue("remove")
 		g.mobs.erase(pawn)
-		pawn={}
+		pawns.remove_at(i)
+		if g.phase==2:
+			clear_volley(g,pawn.unit)
+			if pawn_turn==pawn.unit and pawns:
+				take_turn(pawns[0],"wait",maxf(HANDOFF_GAP,pawns[0].left))
+			pawn_turn=-1
+			passing=false
 		units_down+=1
-		pause_spawn=1.02
+		if pawns.is_empty(): pause_spawn=1.02
 		g.gain_supply(13)
-	if g.boss_hp<=0 and (not hard or g.phase==2): return
-	if hard and g.phase==1 and g.boss_hp<=max_life*CORONATION+.01:
+	if g.boss_hp<=0 and g.phase==2: return
+	if g.phase==1 and g.boss_hp<=max_life*CORONATION+.01:
 		shift(g,true)
 		return
 	while waves<SUMMON.size() and g.boss_hp<=max_life*SUMMON[waves]:
-		if g.phase==1: queue.append(deck[waves])
+		if g.phase==1: queue.append([deck[waves]])
 		else:
 			deck.shuffle()
-			queue.append_array(deck.slice(0,2))
+			queue.append(deck.slice(0,2))
 		waves+=1
-	if not pawn and queue and pause_spawn<=0 and switch_left<=0: summon(g,queue.pop_front())
+	if pawns.is_empty() and queue and pause_spawn<=0 and switch_left<=0:
+		for id in queue.pop_front(): summon(g,id)
+
+# Card sentries are ordinary targets. They never guard the queen or
+# count towards a pawn wave, and stop arriving when both pawns are up.
+func sentries(g,dt):
+	var count=0
+	for m in g.mobs.duplicate():
+		if not m.has("card_suit"): continue
+		if m.hp<=0:
+			g.fx("nova",m.p,HUES[m.card_suit],73,.27)
+			g.gain_supply(4)
+			g.mobs.erase(m)
+			continue
+		count+=1
+		m.age+=dt
+		m.stun=maxf(0.,m.stun-dt)
+		if m.stun: continue
+		m.fire-=dt*g.boss_tempo()
+		if m.ally>0:
+			m.ally-=dt
+			if m.fire<=0:
+				g.projectile("seek",m.p,m.p.direction_to(g.boss)*960.,120.)
+				m.fire=.7
+			if m.ally<=0: m.hp=0
+			continue
+		if m.fire>.82:
+			var aim=m.goal+Vector2(142.*sin(m.age*1.65+m.slot*PI),48.*sin(m.age*2.3))
+			m.p=m.p.move_toward(aim,dt*413.)
+			m.vector=m.p.direction_to(g.pos)
+		if m.fire<=0:
+			var d=m.vector
+			match m.card_suit:
+				RED: arc(g,RED,m.p,d,5,1.,239.)
+				WHITE:
+					for j in 4: bullet(g,WHITE,m.p,d,242.+j*59.)
+				CAT:
+					for s in [-1,1]: arc(g,CAT,m.p,d.rotated(.55*s),3,.45,243.,-.54*s,0.,true)
+				HARE: arc(g,HARE,m.p,d,7,TAU*6./7.,268.,.07,1.04,true)
+			m.fire=4.3
+			g.fx("impact",m.p,HUES[m.card_suit],56,.18)
+	if switch_left>0 or pawns.size()>=2 or g.cd("broken"): return
+	deal_in-=dt*g.boss_tempo()
+	if count or deal_in>0: return
+	deal_in=15. if g.phase==1 else 12.
+	for j in (2 if hard and not pawns else 1):
+		if deal_index%4==0: pack.shuffle()
+		var id=pack[deal_index%4]
+		deal_index+=1
+		var lane=(deal_index%2)
+		var end=Vector2(853 if lane else 634,192 if lane else 605)
+		g.spawn_drone(Vector2(end.x,-64 if lane else 877),end,"fan",570.+140.*g.phase,lane,2.48+j*.65)
+		var soldier=g.mobs.back()
+		soldier.card_suit=id
+		soldier.age=0.
+		soldier.radius=30.
 
 func tick(g,dt):
 	clock+=dt
@@ -161,7 +266,7 @@ func tick(g,dt):
 			warning=1.-clampf(switch_in/1.25,0.,1.)
 			if switch_in<=0: shift(g)
 		if not switch_left: advance(g,king,dt*pace,false)
-	if pawn:
+	for pawn in pawns:
 		pawn.flash=maxf(0.,pawn.flash-dt)
 		pawn.stun=maxf(0.,pawn.stun-dt)
 		if not pawn.stun: advance(g,pawn,dt*pace,true)
@@ -170,7 +275,9 @@ func tick(g,dt):
 	fallen=fallen.filter(func(e):return e.life>0)
 	for e in trails: e.life-=dt
 	trails=trails.filter(func(e):return e.life>0)
+	sentries(g,dt)
 	process_traps(g,dt*pace)
+	pass_turn(g)
 	for s in g.shots:
 		if not s.has("curve"): continue
 		if s.get("halt",0.)>s.age and s.age>.32: s.v=Vector2.ZERO
@@ -190,10 +297,12 @@ func bullet(g,id,p,axis,speed,curve=0.,halt=0.):
 	s.radius=9.
 	s.suit=id
 
-func arc(g,id,p,axis,n,width,speed,twist=0.,halt=0.):
+func arc(g,id,p,axis,n,width,speed,twist=0.,halt=0.,sentry=false):
 	for i in n:
 		var q=(float(i)/maxi(1,n-1)-.5)
 		bullet(g,id,p,axis.rotated(q*width),speed*(1.-.11*absf(q)),twist,halt)
+		# Sentries can have the same suit as a guard. Their shots belong to neither turn.
+		if not sentry and id==pawn_turn: g.shots.back().guard_owner=id
 
 func process_traps(g,dt):
 	for h in traps:
@@ -227,7 +336,9 @@ func advance(g,a,dt,minor):
 	var before=a.p
 	var id=a.unit
 	a.age+=dt
-	a.left-=dt
+	# Slow only the decision to start a new move. Movement and telegraphs stay readable.
+	var double_guard=not minor and pawns.size()==2 and a.mode=="wait"
+	a.left-=dt*(DOUBLE_GUARD_RATE if double_guard else 1.)
 	var gap=g.pos-a.p
 	if a.mode=="wait":
 		if absf(gap.x)>30.: a.face=signf(gap.x)
@@ -252,6 +363,9 @@ func advance(g,a,dt,minor):
 				HARE:
 					anchor=Vector2(729.+265.*cos(cycle),430.+219.*sin(cycle*1.6))
 					travel=364.
+			if pawns.size()==2:
+				# Leave room between the two telegraphs, including the Dormouse's upward wind-up.
+				anchor.y=(237. if a.slot==0 else 554.)+(anchor.y-405.)*.30
 			if anchor.distance_to(king.p)<245.: anchor.x=maxf(236.,king.p.x-255.)
 			if a.age<.48: travel=0.
 		elif id==HEART:
@@ -259,7 +373,8 @@ func advance(g,a,dt,minor):
 			travel=311.
 		if gap.length()<194.: anchor.x=1200. if g.pos.x<795 else 312.
 		a.p=a.p.move_toward(anchor,dt*travel)
-		if a.left<=0 and (minor or not warning):
+		var eligible=(pawn_turn<0 or (id==pawn_turn and not passing)) if minor else not warning
+		if a.left<=0 and eligible:
 			if not a.combo:
 				a.combo=range(SKILLS[id].size())
 				a.combo.shuffle()
@@ -307,8 +422,9 @@ func advance(g,a,dt,minor):
 				line(id,a.goal,a.from,.57,16.,149.,"thread")
 			var rest=randf_range(.63,1.02) if minor else randf_range(.78,1.13)
 			if frenzy: rest*=.71
-			if not minor and pawn: rest+=1.72
+			if not minor and pawns: rest+=1.72
 			take_turn(a,"wait",rest)
+			if minor and id==pawn_turn: passing=true
 	a.p=a.p.clamp(Vector2(82,136),Vector2(1360,666))
 	a.drift=a.drift.lerp((a.p-before)/maxf(.001,dt),1.-exp(-dt*12.))
 

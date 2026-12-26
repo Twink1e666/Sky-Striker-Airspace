@@ -82,6 +82,16 @@ func advance_result():
 		screen="route"
 
 func _input(event):
+	if screen=="bindings":
+		binding_input(event)
+		return
+	if screen=="pause" and event is InputEventKey and event.pressed and not event.echo and event.keycode==bindings.codes[bindings.ACTIONS.find(KEY_TAB)]:
+		screen="fight"
+		return
+	if screen=="fight" and (not lab or not console_open) and gate_time<=0:
+		if not (event is InputEventMouseButton and menu!=""):
+			event=bindings.translate(event,cursor_at if cursor_at!=null else get_local_mouse_position())
+			if event==null or (menu!="" and event is InputEventMouseButton): return
 	var key=event.keycode if event is InputEventKey and event.pressed and not event.echo else 0
 	var mouse=event.button_index if event is InputEventMouseButton and event.pressed else 0
 	var p=event.position if event is InputEventMouse else Vector2(-10,-10)
@@ -153,6 +163,11 @@ func _input(event):
 	if screen=="route" and lesson<0: focus_stage=unlocked_stage
 
 func _draw():
+	if screen=="bindings":
+		reset_view()
+		lobby_art()
+		binding_view()
+		return
 	if screen in ["route","records","raid"]:
 		material.set_shader_parameter("clock",real_t)
 		reset_view()
@@ -220,6 +235,28 @@ func stage_art(id,x,y,w,h):
 		src=Rect2(45,0,1164,589)
 	draw_texture_rect_region(tex,Rect2(x,y,w,h),src)
 
+# A boss-specific, difficulty-specific award, derived from the existing save bits.
+func ace_badge(at,id,r):
+	var c=TONES[id]
+	var metal=GOLD if not easy_mode else ICE
+	draw_set_transform(at,0.,Vector2.ONE*r/38.)
+	var zero=Vector2.ZERO
+	for side in [-1,1]:
+		for j in 3:
+			var x=side*(58.-j*8.)
+			var y=-15.+j*12.
+			poly([side*20,y+6,x,y-8,x-side*10,y+3,side*24,y+13],metal)
+	disc(zero,35,INK)
+	ring(zero,34,metal,2.8)
+	ring(zero,27,Color(metal,.62),1.3)
+	for i in 7:
+		var angle=-PI*.5+i*TAU/7.
+		disc(Vector2.from_angle(angle)*30.,3. if i==id else 1.4,WHITE if i==id else metal)
+	poly([0,-25,14,-1,0,24,-14,-1],c)
+	poly([0,-25,6,-1,0,24,-4,-1],WHITE)
+	for side in [-1,1]: ln(0,10,side*21,-9,metal,3.)
+	reset_view()
+
 func stage_screen():
 	var raid=screen=="raid"
 	var p=get_local_mouse_position()
@@ -244,6 +281,7 @@ func stage_screen():
 	var c=TONES[id] if id<7 else LIME
 	panel(545,128,817,518,PANEL,c)
 	stage_art(id,547,131,813,407)
+	if id<7 and logbook.flawless & (1<<id): ace_badge(Vector2(1282,199),id,47.)
 	for j in 70: box(547,398+j*2,813,2,Color("050b20",.93*pow(j/70.,2)))
 	var title="全首领车轮战" if id==7 else TARGETS[id]
 	headline(575,465,"BOSS RUSH" if id==7 else CALLSIGNS[id],21,c)
@@ -252,18 +290,20 @@ func stage_screen():
 	if not raid: lines=STORY[id]
 	elif id==7: lines=["七场连续作战，击破首领后补给 300 生命，重新整备卡组和机甲。","从露世开始，直至斯佩克特拉。中途战败将从第一战重新开始。"]
 	else:
-		lines=[["侧移躲过第一次突刺后，留意露世回身时的第二道红线。","她收刀后会短暂停留，抓住这个机会贴身反击。"],
+		lines=[["绯樱会连续斩过同一处。避开交点后，留意露世回身的追刃。","她收刀后会短暂停留，抓住这个机会贴身反击。"],
 			["泽克剩余 60% 生命时会夺取驾驶权，恢复全部生命。","狂暴后射击间隔缩短，环形弹幕在正前方留有缺口。"],
-			["看清主炮锁定的方向，纵向落束之间留有通道。","打碎塔盾能让它暂时失衡。"],
+			["汉普会在 68% 和 30% 生命时变招。轨道扫射会依次封锁多条航线。","交叉炮与围城光束可以用干扰波打断。引爆地雷后，注意向外飞散的弹片。"],
 			["生命降至 30% 时装着节制，第二阶段有独立血条。","绕过正面护盾，干扰波可以阻止双瞳齐射。"],
-			["离开翠色圆阵，避开爆发后向八方飞出的弹丸。","重剑突进之后还有横扫，等她收剑再反击。"],
+			["翡翠棘冠会向中心合拢，找准没有剑尖的方向突围。","重剑突进之后还有横扫，等她收剑再反击。"],
 			["两人各自在半血时狂暴。连线亮起时避开两条突进路线。","留意森罗后的折光与断月后的回锋。集中火力先击破一人。"],
-			["先击破青色连线的部件，再攻击核心。每次转阶段都要重新破盾。","横移避开贯星突袭。天坠时寻找安全列，露世会帮你清除弹幕。"]][id]
+			["先击破青色连线的部件，再攻击核心。每次转阶段都要重新破盾。","残血时双星会合围。沿缺口离开引爆中心，准备闪避随后的贯星。"]][id]
 	for j in 2: label(570,576+j*38,lines[j],17,WHITE if j==0 else ICE,775)
 	if not raid:
 		label(552,705,"道中    %02d  波      /      首领战"%SECTORS[id].size(),19,c)
 		label(552,735,"道中结束自动整备，战败可直接重试首领。",15,DIM)
 	else:
+		if id!=7:
+			label(779,718,"无伤徽章已获得" if logbook.flawless & (1<<id) else "无伤击破，获得专属徽章",16,GOLD if logbook.flawless & (1<<id) else ICE)
 		var best=logbook.best.get(str(id),0.)
 		label(552,718,("通关次数    %d"%logbook.rush) if id==7 else ("最佳用时    %.2f 秒"%best if best else "暂无通关记录"),19,c)
 	nav_button(LAUNCH_BUTTON,"ENTER    出击",LIME,true)
@@ -315,7 +355,9 @@ func intro():
 	if win and run_kind=="rush" and chapter==6: title="车轮战  /  七战全胜"
 	label(268,371,title,36,tint)
 	headline(947,364,"EASY" if easy_mode else "HARD",18,EASY_TINT if easy_mode else HARD_TINT)
-	if win and not took_hit: label(1040,363,"◆   无伤",19,GOLD)
+	if win and not took_hit:
+		ace_badge(Vector2(1117,164),chapter,54.)
+		label(1040,363,"无伤击破",20,GOLD)
 	if win and story:
 		if chapter==Stage.ZEKE: label(268,494,"已解锁露世支援    /    点击大厅左上角头像更换支援",17,MINT)
 		for j in 2: label(268,422+j*36,STORY[chapter][3+j],19,WHITE,912)

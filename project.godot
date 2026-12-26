@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="空域 // 破晓航线"
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="res://battle.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"

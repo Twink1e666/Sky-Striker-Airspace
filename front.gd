@@ -154,6 +154,23 @@ func fire_pattern(m):
 	m.warn=false
 	m.fire=3.45+.19*(m.slot%4)
 	match m.role:
+		"lance":
+			# Two parallel rails close on the previous point of aim, then cross.
+			for side in [-1,1]:
+				var start=m.p+m.vector.orthogonal()*side*30.
+				for j in 4:
+					pellet(start,m.vector.rotated(-side*(.044+.042*j)),502.-j*61.,LOW,1,m)
+			ray_flash(m.p-m.vector.orthogonal()*31.,m.p+m.vector.orthogonal()*31.,Color("ff923d"))
+			m.fire=3.7
+		"relay":
+			# A rotating pair re-aims once between bursts.
+			if not m.burst: m.burst=3
+			for side in [-1,1]:
+				var station=m.p+Vector2.from_angle(m.angle)*37.*side
+				for j in [-1,0,1]: pellet(station,station.direction_to(pos).rotated(j*.32+side*.13*m.burst),214.+m.burst*21,LOW,2,m)
+			m.burst-=1
+			m.angle+=PI/3.
+			m.fire=.47 if m.burst else 4.2
 		"fan":
 			var width=2 if level==0 else 3
 			for i in range(-width,width+1): pellet(m.p,axis.rotated(i*.235),speed+38,LOW,0,m)
@@ -229,7 +246,7 @@ func squad_step(dt):
 				m.fire=.6
 			if m.ally<=0: m.hp=0
 			continue
-		if m.fire<=.76 and m.role in ["sniper","ram"] and not m.warn:
+		if m.fire<=.76 and m.role in ["sniper","ram","lance"] and not m.warn:
 			m.vector=m.p.direction_to(pos)
 			m.warn=true
 		if m.fire<=0:
@@ -822,6 +839,109 @@ func zeke_step(dt,firing):
 	if next_attack>0 or z_switch>0: return
 	start_move(choose_move(gap))
 
+# Fire-control sequence. Each weapon locks its own world-space lane once.
+const BATTERY_NAMES={"pincer":"交叉钉杀","rail":"轨道扫射","mine":"链式爆雷","siege":"零距围城"}
+var battery=[]
+var hamp_chain=[]
+var hamp_tier=1
+var hamp_cycle=0
+var salvo_clock=0.
+var strafe_from=Vector2.ZERO
+var strafe_to=Vector2.ZERO
+
+func laser_charging():
+	return (arena==Arena.HAMP and battery.any(func(b):return b.delay>0. and not b.mine)) or super()
+
+func charging():
+	return (arena==Arena.HAMP and not battery.is_empty()) or super()
+
+func queue_battery(at,axis,delay,width,mine=false):
+	var end=at if mine else at+axis*1760.
+	battery.append({"p":at,"end":end,"delay":delay,"lead":delay,"width":width,"mine":mine,"hit":false})
+
+func fire_control(action):
+	battery.clear()
+	salvo_clock=0.
+	var intercept=(pos+style_drift*87.).clamp(Vector2(70,131),Vector2(1370,696))
+	var side=-1. if pos.x>720. else 1.
+	var sparse=close_combat() or easy_boss()
+	match action:
+		"pincer":
+			for n in [-1,1]:
+				var start=Vector2(720+side*641,405+261*n)
+				queue_battery(start,start.direction_to(intercept),1.06+n*.13,20.)
+			if phase>=2:
+				var origin=Vector2(intercept.x,74)
+				queue_battery(origin,Vector2.DOWN,1.72,31.)
+		"rail":
+			strafe_from=boss
+			strafe_to=Vector2(738. if boss.x>955. else 1202.,595. if boss.y<405. else 217.)
+			var sign_y=-1. if intercept.y>405. else 1.
+			var axis=Vector2(-side,.135*sign_y).normalized()
+			for j in (4 if sparse else 5):
+				var start=Vector2(720+side*644,intercept.y+sign_y*(j-1)*96.-.135*sign_y*absf(720+side*644-intercept.x))
+				queue_battery(start,axis,.87+.24*j,17.)
+		"mine":
+			for j in (3 if sparse else 5):
+				var angle=j*PI*.5+style_drift.angle()
+				var p=intercept if j==0 else (intercept+Vector2.from_angle(angle)*Vector2(209,156)).clamp(Vector2(72,135),Vector2(1368,688))
+				queue_battery(p,Vector2.ZERO,.88+j*.34,69.,true)
+		"siege":
+			var count=4 if sparse else 6
+			for j in count:
+				var dir=Vector2.from_angle(PI*j/count+.31)
+				queue_battery(intercept-dir*807,dir,.93+.21*j,14.)
+			queue_battery(intercept,Vector2.ZERO,1.42,88.,true)
+	next_attack=battery.back().delay+.65
+	timers.laser_lock=next_attack+1.
+	audio.cue("lock")
+
+func battery_step(dt):
+	if cd("broken"):
+		battery.clear()
+		hamp_chain.clear()
+		return
+	if not battery: return
+	salvo_clock+=dt
+	if hamp_last=="rail" and not cd("snare"):
+		boss=strafe_from.lerp(strafe_to,smoothstep(0.,1.62,salvo_clock))
+	for b in battery:
+		b.delay-=dt
+		if b.delay>0. or b.delay<=-.22: continue
+		if b.delay+dt>0.:
+			audio.cue("boom" if b.mine else "impact")
+			shake=maxf(shake,4.)
+			if b.mine:
+				fx("nova",b.p,Color("ff733d"),b.width*1.6,.31)
+				var n=5 if close_combat() or easy_boss() else 8
+				for j in n: pellet(b.p,Vector2.from_angle(t+TAU*j/n),238,LOW,0)
+			else:
+				fx("impact",b.p,Color("ff9945"),88,.21)
+		if b.hit: continue
+		var near=b.p if b.mine else Geometry2D.get_closest_point_to_segment(pos,b.p,b.end)
+		if pos.distance_to(near)<=b.width:
+			b.hit=true
+			hurt(MID if b.mine else HIGH,true,96)
+	battery=battery.filter(func(b):return b.delay>-.22)
+
+func hamp_action(choices):
+	# One signature sequence at the start of each hull band. The second
+	# move depends on player range. Ordinary attacks rotate between barrages.
+	if phase>hamp_tier:
+		hamp_tier=phase
+		hamp_chain=["rail","pulse" if close_combat() else "missiles"] if phase==2 else ["siege","cannon" if close_combat() else "vertical"]
+	var banned=cd("silenced") or cd("snare")
+	if hamp_chain:
+		var move=hamp_chain.pop_front()
+		if not banned and (move!="vertical" or not cd("column_cd")): return move
+	hamp_cycle+=1
+	if not banned and (hamp_cycle==2 or hamp_cycle%4==0):
+		var deck={"pincer":3.,"mine":3. if not shell_marks else .1}
+		if phase>=2: deck.rail=4.
+		if phase>=3: deck.siege=4.
+		return draw_move(deck,hamp_last)
+	return draw_move(choices,hamp_last)
+
 # HAMP reuses the hull, weak point, four modes and telegraphs from the original encounter.
 # Enemy squads, guard, hit reactions and frame analysis share the sortie rules.
 var hamp_last=""
@@ -875,6 +995,9 @@ func column_step(dt):
 
 func disrupt():
 	super()
+	if arena==Arena.HAMP:
+		battery.clear()
+		hamp_chain.clear()
 	if not cd("vertical"): columns.clear()
 
 var hamp_velocity=Vector2.ZERO
@@ -918,6 +1041,10 @@ func launch_hamp():
 	columns.clear()
 	hamp_last=""
 	hamp_moves.clear()
+	battery.clear()
+	hamp_chain.clear()
+	hamp_tier=1
+	hamp_cycle=0
 	hamp_summon=4.
 	hamp_cross=0.
 	hamp_velocity=Vector2.ZERO
@@ -936,13 +1063,13 @@ func summon():
 	if arena!=Arena.HAMP:
 		super()
 		return
-	var roles=["fan","sniper","ram","spiral","bloom"]
+	var roles=["fan","sniper","ram","spiral","bloom","lance","relay"]
 	var n=mini(5-escort_count(),phase+1)
 	for i in n:
 		var role="medic" if mode==3 and i==0 else roles[(i+turn)%roles.size()]
 		var lane=202.+((turn+i*2)%5)*98
 		spawn_drone(Vector2(1478,lane),Vector2(903 if role=="medic" else 615+i*68,lane),role,365+phase*40,i,1.65+i*.4)
-	hamp_summon=14.-phase
+	hamp_summon=12.-phase
 	if n>0: audio.cue("alert")
 
 func update_mobs(dt):
@@ -986,14 +1113,15 @@ func pattern():
 		choices.spread*=.25
 		choices.missiles*=.39
 		choices.cannon+=2.
-	var action=draw_move(choices,hamp_last)
+	var action=hamp_action(choices)
 	hamp_last=action
 	hamp_moves[action]=hamp_moves.get(action,0)+1
 	turn+=1
 	timers.salvo=.4
-	next_attack=1.96-phase*.17
+	next_attack=1.66-phase*.17
 	var aim_point=pos+style_drift*(142 if counter==1 else 45)
 	match action:
+		"pincer","mine","rail","siege": fire_control(action)
 		"battery": mark_salvo()
 		"vertical": start_columns()
 		"beam":
@@ -1007,7 +1135,7 @@ func pattern():
 			next_attack=2.36
 			audio.cue("alert")
 		"rush":
-			timers.rush_warn=1.28
+			timers.rush_warn=1.14-.055*phase
 			rush_y=clampf(aim_point.y,125,709)
 			audio.cue("alert")
 		"cannon":
@@ -1021,7 +1149,7 @@ func pattern():
 		"escort": summon()
 		"missiles":
 			for j in [-1,1] if close_combat() else [-1,0,1]:
-				projectile("rocket",boss+Vector2(-85,j*58),Vector2(-294,j*213),MID)
+				projectile("rocket",boss+Vector2(-85,j*58),Vector2(-294 if pos.x<boss.x else 294,j*213),MID)
 			audio.cue("rush")
 		"spread":
 			var axis=boss.direction_to(aim_point)
@@ -1038,6 +1166,7 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 	if arena==Arena.HAMP:
 		shell_step(dt)
 		column_step(dt)
+		battery_step(dt)
 		if not cd("memory"): read_damage=maxf(0,read_damage-dt*1200.)
 		var start=boss
 		super(dt,rushing,firing,pulsing,returning_fire)

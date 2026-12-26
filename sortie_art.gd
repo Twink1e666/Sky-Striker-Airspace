@@ -17,7 +17,7 @@ const CORE_RECT=Rect2(2,2,968,1019)
 const CORONA=Rect2(986,1,534,529)
 const WING_BLADE=Rect2(986,534,547,224)
 const RAIL=Rect2(910,777,623,185)
-const MANEUVERS={"刺突":"赤线突刺","追刃":"回身追刃","残光":"残光三连","红莲":"红莲散射","逆袈裟":"逆袈裟","断空":"断空重斩",
+const MANEUVERS={"绯樱":"绯樱 · 三闪","棘冠":"翡翠棘冠","食甚":"双星 · 食甚","刺突":"赤线突刺","追刃":"回身追刃","残光":"残光三连","红莲":"红莲散射","逆袈裟":"逆袈裟","断空":"断空重斩",
 	"碧落":"碧落雷种","折光":"折光棱阵","翠羽":"翠羽轮舞","合击":"双刃合击","紫电":"紫电贯地","绞轮":"绞轮",
 	"森罗":"森罗连华","剑雨":"翠刃剑雨","断月":"断月","回锋":"回锋","幽狱":"幽狱绞杀",
 	"贯星":"贯星突袭","围猎":"星核围猎","扇扫":"七重扇扫","裂界":"裂界封锁",
@@ -109,6 +109,14 @@ func paint_pilot(a):
 			var node=p+Vector2.from_angle(rad)*(33+51*scale_k)
 			plasma(4,node,63,49,hue)
 			ring(node,7.,Color(WHITE,.92),1.6)
+	if a.move in ["绯樱","棘冠"] and a.state in ["wind","strike"]:
+		var u=k if a.state=="wind" else 1.-k
+		for j in (6 if a.id==Stage.ROZE else 9):
+			var d=Vector2.from_angle(TAU*j/(6. if a.id==Stage.ROZE else 9.)+t*1.4)
+			var v=d.orthogonal()
+			var at=p+d*(72.+27.*u)
+			draw_colored_polygon(PackedVector2Array([at-d*24,at+v*9,at+d*(18+20*u),at-v*6]),Color(hue,.69))
+			draw_line(at-d*20,at+d*23,WHITE,1.4,true)
 	ace_sprite(a.id,p,a.axis,frame,lean,tint,a.drift)
 	if frame==4:
 		var hand=p+a.axis*68.+Vector2(0,-12)
@@ -215,12 +223,39 @@ func ally_pass(k):
 	ace_sprite(Stage.ROZE,at,Vector2.LEFT,2,-.22,WHITE)
 	plasma(4,at+Vector2(99,-17),435,49,Color(TONES[0],.8))
 
+# Both pilots converge on the fixed impact point. The outer circle is the blast radius.
+func eclipse_warning(h,k,live):
+	var p=h.from
+	var fade=clampf(h.life/h.duration,0.,1.)
+	var r=h.r
+	disc(p,r,Color("120724",.61*fade))
+	ring(p,r,Color(h.hue,fade),3.)
+	ring(p,r*maxf(.02,1.-k),Color(WHITE,.72*fade),1.8)
+	for side in 2:
+		var hue=TONES[3+side]
+		var theta=PI*side-1.1+3.8*k
+		var radius=65.*(1.-smoothstep(.26,1.,k))
+		var core=p+Vector2.from_angle(theta)*radius
+		ring(p,r-6,Color(hue,fade),4.,theta-1.13,theta+.97)
+		if live: continue
+		for i in 7:
+			var a=theta-i*.08
+			disc(p+Vector2.from_angle(a)*(radius+i*1.45),8.-i,Color(hue,.63))
+		plasma(4,core,81,78,hue)
+		disc(core,12.,INK)
+		ring(core,12.,hue,2.7)
+		ring(core,12.,WHITE,2.,theta+.2,theta+1.82)
+	if live: plasma(4,p,r*3.2,r*3.,Color(h.hue,fade))
+
 func draw_hazard(h):
 	var c=h.hue
 	var live=h.wait<=0
 	var k=1.-h.wait/h.delay
 	if h.kind=="aid":
 		if h.wait<.6 and not live: draw_dashed_line(h.from,h.to,MINT,2.,13.)
+		return
+	if h.get("binary",false):
+		eclipse_warning(h,k,live)
 		return
 	if h.kind=="seed":
 		disc(h.from,h.r,Color(c,.17))
@@ -230,6 +265,37 @@ func draw_hazard(h):
 		return
 	var axis=h.from.direction_to(h.to)
 	var normal=axis.orthogonal()
+	if h.kind in ["petal","thorn","eclipse"]:
+		var u=k if not live else 1.-h.life/h.duration
+		var center=h.from.lerp(h.to,.12*k if not live else .12+.88*u)
+		var edge=center+axis*(37+26*u)
+		var width=normal*(10+7*u)
+		if h.kind=="eclipse":
+			# Segmented conduits feed the two stars, distinct from Camellia's spearheads.
+			for j in 5:
+				var d=h.from.lerp(h.to,fposmod(j*.2+u*.47,1.))
+				var w=normal*(6.+3.*u)
+				draw_colored_polygon(PackedVector2Array([d-axis*19,d+w,d+axis*10,d-w]),Color(c,.85))
+				draw_line(d-axis*8,d+axis*6,WHITE,2.,true)
+			ring(h.to,14.+6.*k,Color(c,.86),2.3)
+		else:
+			draw_colored_polygon(PackedVector2Array([center-axis*22,center+width,edge,center-width]),Color(c,.87))
+			draw_line(center-axis*17,edge,WHITE,2.)
+			for side in [-1,1]:
+				if h.kind=="petal":
+					var tip=center+width*side*1.4
+					draw_line(tip,tip+axis*51,c,3.,true)
+					for j in 3:
+						var v=tip+axis*(29*j-40)+normal*side*(9.+8.*sin(t*6.+j))
+						var d=axis.rotated(t*4.+j*1.8)
+						var w=d.orthogonal()*4.
+						draw_colored_polygon(PackedVector2Array([v-d*12,v+w,v+d*6,v-w]),Color(c,.9))
+				else:
+					for j in 3:
+						var d=center-axis*(j*19)
+						var tip=d+side*normal*(33.-j*5.)-axis*26
+						draw_colored_polygon(PackedVector2Array([d+axis*9,tip,d-axis*23,d-normal*side*5]),Color(c,.78))
+						draw_line(d,tip,Color(WHITE,.79),1.8,true)
 	if not live:
 		draw_line(h.from,h.to,Color(c,.16+.20*k),h.r*2)
 		for side in [-1,1]:

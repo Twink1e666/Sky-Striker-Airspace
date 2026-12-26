@@ -44,14 +44,17 @@ func run():
 	check(g.hp==1500 and abs(g.roze.barrier-900)<1,"absorb")
 	var test_mark={}
 	for i in 4: check(not g.mark_hit(test_mark,g.pos,0).z,"build mark")
-	check(g.mark_hit(test_mark,g.pos,0).z==185,"pursuit")
+	check(g.mark_hit(test_mark,g.pos,0).z==0 and test_mark.marks.has(5),"support signature")
 	g.attack(true,true)
 	step(190)
 	check(g.roze.barrier==0,"expired")
 	key(KEY_5)
 	check(g.kit.form==2 and not g.melee and g.roze.links==1,"equip zeke")
+	key(KEY_4)
+	check(g.roze.sealed.is_empty() and g.roze.mounts[2]==15.,"cannot cast immediately with key 4")
 	g.evade(Vector2.UP)
 	step(11)
+	check(is_equal_approx(g.roze.mounts[2],15.-11./60.),"initial cooldown runs during flight")
 	check(g.dash_price()==0,"second dash")
 	g.evade(Vector2.DOWN)
 	step(15)
@@ -82,7 +85,7 @@ func run():
 	check(g.pos.x>713,"three cuts pass behind")
 	var fracture={}
 	for i in 4: g.mark_hit(fracture,g.pos,2)
-	check(g.mark_hit(fracture,g.pos,2).y==2.5,"fracture")
+	check(g.mark_hit(fracture,g.pos,2).y==1 and fracture.marks.has(6),"zeke signature")
 	g.immortal=false
 	g.timers.clear()
 	g.hurt(150)
@@ -99,7 +102,7 @@ func run():
 		g.hp=1500
 		g.timers.clear()
 		g.hurt(150)
-		check(g.last_loss==[300,250,0][i],"incoming damage stage "+str(i))
+		check(g.last_loss==[300,300,0][i],"incoming damage stage "+str(i))
 		check(g.roze.boost()==1.55,"pilot and drone boost")
 		if i==1:
 			for j in 3:
@@ -110,7 +113,7 @@ func run():
 	check(g.hp==1500 and not g.roze.ward,"ward spent")
 	g.timers.clear()
 	g.hurt(150)
-	check(g.last_loss==200,"third stage damage reduction")
+	check(g.last_loss==300,"permanent Zeke vulnerability")
 	g.roze.advance(g,19.)
 	check(not g.roze.ward,"ward cooldown")
 	g.roze.advance(g,1.)
@@ -135,13 +138,22 @@ func run():
 	check(g.kit.used[2]==1 and g.kit.valid(g.counts),"Zeke never borrows a second Kagari")
 	check(g.face_data(2)[0]==g.ZEKE_ART,"armor portrait")
 	g.melee=true
+	check(g.roze.mounts[2]==15.,"Zeke starts on cooldown")
+	g.cast(3)
+	check(g.roze.sealed.is_empty(),"mount unavailable on entry")
+	g.support.tick(14.75)
+	g.cast(3)
+	check(g.roze.sealed.is_empty(),"mount unavailable before fifteen seconds")
+	g.support.tick(.25)
 	g.cast(3)
 	g.wave_index=g.SECTORS[0].size()-1
 	g.mobs.clear()
 	g.wave_pause=.001
 	g.swarm_step(.02)
 	check(g.kit.form==2 and g.roze.links==1 and g.roze.sealed.size()==1 and g.roze.mounts[2]>44,"boss handoff")
-	check(g.kit.valid(g.counts) and g.melee and g.support.cooldown==60.,"boss handoff keeps support and stock separate")
+	check(g.kit.valid(g.counts) and g.melee and g.support.cooldown==45.,"boss handoff keeps support and stock separate")
+	g.roze.enter(g,true)
+	check(g.roze.mounts[2]>44,"re-entry cannot shorten regular cooldown")
 	g.change_form(2,true)
 	check(g.kit.valid(g.counts) and g.flame_frame() and not g.kit.guest,"Kagari after Zeke")
 	g.start_route(0,"duel")

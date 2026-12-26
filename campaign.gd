@@ -354,6 +354,13 @@ func zeke_phase():
 	return 2 if enraged else 1
 
 func zeke_step(dt,firing):
+	if run_kind and enraged and special=="scissor" and stage_time<=dt*1.24 and not cd("broken") and boss_hp<ZEKE_HP*.45:
+		for side in [-1,1]:
+			var axis=Vector2.from_angle(side*.68)
+			for dir in [-1,1]:
+				var edge=scissor_point+axis*dir*313.
+				bouquet(edge,-axis*dir,3,.22,281,1)
+				fx("impact",edge,TONES[1],80,.24)
 	if not run_kind or not enraged:
 		super(dt,firing)
 		return
@@ -363,8 +370,14 @@ func zeke_step(dt,firing):
 	if pulse_delay<=0:
 		pulse_delay=3.9 if close_combat() else 2.85
 		var axis=boss.direction_to(pos)
-		for j in range(2,20):
-			pellet(boss,axis.rotated(TAU*j/21.),242.+45.*sin(j*2.),LOW,1)
+		if boss_hp<ZEKE_HP*.45:
+			for side in [-1,1]:
+				for j in 7:
+					pellet(boss,axis.rotated(side*(.21+j*.196)),382.-22.*j,LOW,1)
+			if not cd("snare"): timers.scissor_cd=0.
+		else:
+			for j in range(2,20):
+				pellet(boss,axis.rotated(TAU*j/21.),242.+45.*sin(j*2.),LOW,1)
 		fx("nova",boss,TONES[1],154,.33)
 
 # Successive formations enter from alternating edges. Shooter, healer and
@@ -393,6 +406,10 @@ func spawn_wave():
 		var start=Vector2(720+dir*(770+41*i),155+i*67)
 		if shape in [2,5]: start=Vector2(694+90*i,-80-35*i)
 		var role=group[i]
+		if chapter>0 and i==wave_index%wave_size and wave_index>0:
+			role="lance" if (chapter+wave_index)%2 else "relay"
+		elif chapter>=3 and i==wave_size-1 and wave_index>=2:
+			role="relay" if (chapter+wave_index)%2 else "lance"
 		var hull=275+chapter*37+wave_index*19+(140 if role=="medic" else 0)
 		spawn_drone(start,formation(i),role,hull,i,1.75+.23*i)
 	wave_alive=wave_size
@@ -511,7 +528,7 @@ func mode_multiplier(f,source):
 
 func laser_charging():
 	if arena!=Arena.ACE: return super()
-	return hazards.any(func(h): return h.kind=="beam" and h.wait>0.)
+	return hazards.any(func(h): return h.kind in ["beam","eclipse"] and h.wait>0.)
 
 func disrupt():
 	if arena!=Arena.ACE:
@@ -588,6 +605,21 @@ func cue_move(a,move):
 	var gap=a.p.distance_to(target)
 	var c=TONES[a.id]
 	match move:
+		"绯樱":
+			# A remembered point of aim. The escape lane rotates as each sword falls.
+			wind=.92
+			for j in 3:
+				var axis=Vector2.from_angle(PI*j/3.+.34)
+				line_attack(target-axis*301,target+axis*301,wind+.21*j,17,MID,c,.15,"petal")
+			a.next="刺突" if boss_hp<ACE_HP[0]*.3 else "追刃"
+		"棘冠":
+			wind=.92
+			var opening=target.direction_to(Vector2(720,405)).angle()
+			for j in range(1,6):
+				var d=Vector2.from_angle(opening+TAU*j/6.)
+				var start=target+d*257.
+				line_attack(start,start-d*233.,wind+.11*abs(j-3),21,MID,c,.24,"thorn")
+			a.next="翠羽" if chapter==Stage.PAIR else "逆袈裟"
 		"断月","回锋":
 			wind=.61 if move=="断月" else .49
 			a.end=(target+a.axis*184.).clamp(Vector2(90,148),Vector2(1350,668))
@@ -611,13 +643,18 @@ func cue_move(a,move):
 		"刺突","追刃","合击","逆袈裟":
 			wind=.54 if move=="追刃" else (.97 if move=="合击" else .7)
 			a.end=(a.p+a.axis*minf(gap+142,930)).clamp(Vector2(96,160),Vector2(1340,657))
-			if move=="合击": a.end=(target+a.axis*67.).clamp(Vector2(96,160),Vector2(1340,657))
+			if move=="合击":
+				a.end=(target+a.axis*67.).clamp(Vector2(96,160),Vector2(1340,657))
+				if a.fury:
+					wind+=.23 if a.id==Stage.AZALEA else 0.
+					a.next="回锋" if a.id==Stage.AZALEA else "断空"
 			if move=="刺突": a.next="追刃"
 			if move=="逆袈裟": a.next="断空"
 			if move=="追刃" and a.fury: a.next="紫电"
 		"红莲":
 			wind=.6
 		"残光":
+			if a.get("band",0)==2: a.next="追刃"
 			wind=.96
 			for j in range(-1,2):
 				var start=a.p+a.axis.orthogonal()*j*128
@@ -625,6 +662,7 @@ func cue_move(a,move):
 		"断空":
 			wind=.68
 		"碧落":
+			if a.get("band",0)==2: a.next="剑雨"
 			wind=.86
 			for i in range(-1,2):
 				var knot=(target+Vector2(i*225,-i*108)).clamp(Vector2(80,141),Vector2(1360,694))
@@ -643,13 +681,23 @@ func cue_move(a,move):
 	audio.cue("lock")
 
 func next_move(a):
+	if chapter in [Stage.ROZE,Stage.CAMELLIA]:
+		var frac=boss_hp/ACE_HP[chapter]
+		var band=2 if frac<=.30 else (1 if frac<=.65 else 0)
+		if band>a.get("band",0):
+			a.band=band
+			a.bag.clear()
+			cue_move(a,"绯樱" if a.id==Stage.ROZE else "棘冠")
+			return
 	if a.bag.is_empty():
 		match a.id:
 			Stage.ROZE: a.bag=["刺突","残光","红莲","刺突","红莲"]
 			Stage.CAMELLIA: a.bag=["碧落","逆袈裟","折光","翠羽"]
 			Stage.AZALEA: a.bag=["紫电","刺突","绞轮"]
+		if a.get("band",0)>0: a.bag.append("绯樱" if a.id==Stage.ROZE else "棘冠")
 		if a.fury:
 			a.bag+=["森罗","剑雨"] if a.id==Stage.CAMELLIA else ["断月","幽狱"]
+			if a.id==Stage.CAMELLIA: a.bag.append("棘冠")
 		elif a.id==Stage.CAMELLIA and chapter!=Stage.PAIR: a.bag.append("剑雨")
 		a.bag.shuffle()
 		if a.bag.back()==a.move: a.bag.push_front(a.bag.pop_back())
@@ -760,7 +808,13 @@ func select_salvo(a):
 	if phase>1:
 		options["双极"]=5.
 		if not core_seals: options["天坠"]=3.+phase
-	if phase==3: options["裂界"]=7.
+	if phase==3:
+		options["裂界"]=7.
+		options["食甚"]=7.
+		if boss_hp<ACE_HP[6]*.16 and not a.get("eclipse",false):
+			a.eclipse=true
+			a.bag=["贯星"]
+			return "食甚"
 	if cd("snare"): options.erase("贯星")
 	options.erase(a.move)
 	options.erase(a.last)
@@ -838,6 +892,15 @@ func spectra_step(dt):
 				for j in range(1,6):
 					var at=(pos+Vector2.from_angle(bearing+j*TAU/6.)*209.).clamp(Vector2(70,114),Vector2(1370,696))
 					line_attack(at,at,delay+.104*j,64,MID,TONES[3],.14,"seed")
+			"食甚":
+				# Dual pilots close a ring around a fixed target, one open sector.
+				delay=1.12
+				var escape=pos.direction_to(Vector2(720,405)).angle()
+				for j in range(1,8):
+					var d=Vector2.from_angle(escape+TAU*j/8.)
+					line_attack(pos+d*493.,pos+d*76.,delay+.12*abs(j-4),24,HIGH,TONES[3+j%2],.25,"eclipse")
+				line_attack(pos,pos,delay+.74,88.,MID,c,.18,"seed")
+				hazards.back().binary=true
 			"裂界":
 				var safe=clampi(roundi((pos.y-134.)/112.),1,4)
 				for j in 6:
@@ -997,9 +1060,9 @@ func call_escorts(dt):
 		return
 	var squad={
 		Stage.ROZE:["fan","ram","spiral","sniper"],
-		Stage.CAMELLIA:["spiral","sniper","fan","bloom","ram"],
-		Stage.PAIR:["ram","fan","sniper","spiral","bloom"],
-		Stage.SPECTRA:["bloom","sniper","spiral","ram","fan","spiral","sniper"]
+		Stage.CAMELLIA:["spiral","sniper","relay","bloom","ram"],
+		Stage.PAIR:["ram","fan","lance","spiral","bloom"],
+		Stage.SPECTRA:["bloom","sniper","spiral","ram","relay","spiral","lance"]
 	}[chapter]
 	var amount=mini(free.size(),(phase+2 if chapter==Stage.SPECTRA else 2+int(chapter==Stage.CAMELLIA or pilot.fury)))
 	free.shuffle()

@@ -614,7 +614,7 @@ func ornaments():
 		reset_view()
 
 const BULLET_TINT=[Color("ff214b"),Color("ff59ba"),Color("55f2ff"),Color("ffc42a")]
-const DRONE_TINT={"fan":Color("ff9191"),"bloom":Color("ff8ce5"),"spiral":Color("6deaff"),
+const DRONE_TINT={"lance":Color("ff923d"),"relay":Color("8c96ff"),"fan":Color("ff9191"),"bloom":Color("ff8ce5"),"spiral":Color("6deaff"),
 	"medic":Color("68ffac"),"sniper":Color("ffbd53"),"ram":Color("ff6242"),"pod":Color("ff5387")}
 
 # Five silhouettes stay distinct even when two similar hues share the row.
@@ -639,8 +639,14 @@ func insignia(p,f,c,s=1.):
 			box(x-4*s,y-1.3*s,8*s,2.6*s,c)
 			box(x-1.3*s,y-4*s,2.6*s,8*s,c)
 
+		5:
+			ring(p,3.6*s,c,1.5*s)
+			disc(p,1.4*s,c)
+		6:
+			for side in [-1,1]: ln(x-4*s,y+side*4*s,x+4*s,y-side*4*s,c,2*s)
+
 func mark_color(f):
-	if roze: return frame_tint(f)
+	if f>=5: return Color(Rig.HUES[0 if f==5 else 2])
 	return Color(Kit.TINT[f]) if f else Color("ff5574")
 
 func draw_stamp(target,at):
@@ -657,16 +663,104 @@ func draw_stamp(target,at):
 		var c=mark_color(f)
 		disc(p,9.4,INK)
 		ring(p,8.,Color(c,.22),1.2)
-		ring(p,8.,c,1.65,-PI/2,-PI/2+TAU*(marks[f]-t)/MARK_TIME)
+		ring(p,8.,c,1.65,-PI/2,-PI/2+TAU*minf(1.,(marks[f]-t)/MARK_TIME))
 		insignia(p,f,c)
-		if marks.size()==MARK_COUNT-1: ring(p,9.6,Color(WHITE,.53+.36*sin(t*10)),1.)
+		if marks[f]-t>MARK_TIME: ring(p,10.,Color(c,.7),1.)
 		p.x+=20.
 
 func draw_suit_shot(_s): pass
 
+# Hulls face left in their local coordinate system. Vanes and actuators
+# move about their hardpoints as the firing mechanism charges.
+func airframe(m,c,rushing):
+	var role=m.role
+	var steel=Color("75899f")
+	var plate=Color("d8efff")
+	var shade=Color("29334d")
+	var on=clampf(1.-m.fire/.76,0.,1.)
+	var beat=sin(t*5.+m.slot)
+	var zero=Vector2.ZERO
+	if role in ["bloom","spiral","relay"]:
+		var blades=6 if role=="bloom" else (3 if role=="spiral" else 2)
+		for j in blades:
+			var a=m.angle+TAU*j/blades
+			var u=Vector2.from_angle(a)
+			var v=u.orthogonal()
+			var tip=u*(33.+on*7.+2.*beat)
+			if role=="spiral":
+				var points=PackedVector2Array([u*8-v*7,tip-v*11,tip+v*15,u*21+v*29,u*25+v*7,u*9+v*7])
+				draw_colored_polygon(points,shade)
+				draw_polyline(points,steel,2.,true)
+				draw_line(tip-v*8,tip+v*12,c,4.,true)
+				draw_line(tip+v*12,u*22+v*26,plate,2.,true)
+			elif role=="bloom":
+				draw_colored_polygon(PackedVector2Array([u*8,tip*.69-v*10,tip,tip*.69+v*10]),INK)
+				draw_colored_polygon(PackedVector2Array([u*13,tip*.68-v*7,tip*.93,tip*.68+v*7]),steel)
+				draw_colored_polygon(PackedVector2Array([u*14,tip*.68-v*5,tip*.91]),plate)
+				draw_line(u*14,tip*.82,c,3.)
+			else:
+				draw_line(zero,tip,INK,10.)
+				draw_line(zero,tip,plate,3.)
+				disc(tip,12,INK)
+				ring(tip,10.,c,2.)
+				disc(tip,5,plate)
+				ring(tip,15,c,2,a-1.4,a+1.4)
+		disc(zero,16,INK)
+		ring(zero,14,steel,3)
+	elif role=="medic":
+		for side in [-1,1]:
+			var pod=Vector2(0,(24.+beat*4)*side)
+			draw_line(zero,pod,INK,11)
+			disc(pod,12,shade)
+			ring(pod,10,plate,3)
+			disc(pod,4,c)
+			ring(zero,32,c,2.,side*PI/2-1.07,side*PI/2+1.07)
+		disc(zero,21,plate)
+		disc(zero,16,shade)
+		return
+	elif role=="fan":
+		for s in [-1,1]:
+			var d=(29.+4.*beat+on*5.)*s
+			poly([-23,0,29,d,34,d-s*13,16,0],shade)
+			poly([-16,0,28,d-2*s,10,9*s],plate)
+			ln(11,9*s,32,d-9*s,c,3)
+		poly([-39,0,2,-11,30,0,2,11],INK)
+		poly([-35,0,0,-9,10,0],steel)
+	elif role=="ram":
+		var reach=45.+(18. if rushing else on*9.)
+		poly([-reach,0,-4,-20,28,-12,34,0,28,12,-4,20],INK)
+		for s in [-1,1]:
+			poly([-reach+5,0,-5,18*s,16,9*s,0,0],steel)
+			poly([-reach+5,0,-11,9*s,3,0],plate)
+			poly([-22,s*10,33,s*(34 if not rushing else 16),22,s*7],shade)
+			ln(-8,14*s,29,s*(31 if not rushing else 15),c,3)
+		ln(-reach-8,0,-4,0,c,2)
+	else:
+		var twin=role=="lance"
+		poly([-29,0,7,-17,34,-8,34,8,7,17],shade)
+		for s in [-1,1]:
+			var h=s*(22.+on*8 if twin else 8.)
+			poly([0,0,12,h,36,h+10*s,23,0],steel)
+			box(-53,h-5,74,10,INK)
+			box(-51,h-3,66,3,plate)
+			box(-47,h,44,2,c)
+			box(-21,h-6,19,12,shade)
+			for i in 3: box(-19+5*i,h-4,2,7,c)
+			if twin: plasma(4,Vector2(-50,h),13.+on*19,11,c)
+			else: ln(8,13*s,26,27*s,plate,4.)
+	disc(zero,11,INK)
+	ring(zero,9,c,1.6)
+	disc(zero,5.+on*2.,c)
+	disc(Vector2(-2,-2),2.8,WHITE)
+
+func card_soldier(_m): pass
+
 func ordnance():
 	for m in mobs:
 		if m.get("wing",false) or m.get("module",false): continue
+		if m.get("card_suit",-1)>=0:
+			card_soldier(m)
+			continue
 		var c=Color("5899ff") if m.ally>0 else (GOLD if m.stun>0 else RED)
 		if arena!=Arena.LEGACY:
 			var role=m.role
@@ -705,31 +799,18 @@ func ordnance():
 				var charge=clampf(1.-m.fire/.76,0,1)
 				plasma(4,Vector2(-32,0),36+76*charge,32+40*charge,c)
 				ring(Vector2(-32,0),28-19*charge,WHITE,1.5)
-			if role!="pod" and not m.stun:
-				# Split vanes fold when ramming and spread to brace a shot.
-				var spread=6. if rushing else (27. if locked else 17.+4.*sin(t*5.+m.slot))
-				for side in [-1,1]:
-					var root=Vector2(8.,side*10.)
-					var tip=Vector2(36.,side*spread)
-					draw_line(root,tip,INK,5.,true)
-					draw_line(root,tip,c,2.,true)
-					plasma(2,tip+Vector2(11.*flare,0),28.*flare,6.,Color(c,.78))
-			if role=="sniper":
-				for side in [-1,1]:
-					ln(-54,side*6,-17,side*12,INK,6)
-					ln(-54,side*6,-17,side*12,c,2)
 			if role=="pod":
 				var pod_tex=preload("res://art/interceptor.png")
 				draw_texture_rect_region(pod_tex,Rect2(-61,-15,122,30),Rect2(13,165,376,94),WHITE)
 			else:
-				part(7,Vector2.ZERO,99 if role in ["medic","ram"] else 78,c)
+				airframe(m,c,rushing)
 			if role=="medic" and not m.ally:
 				ln(-12,0,12,0,MINT,6)
 				ln(0,-12,0,12,MINT,6)
 			plasma(4,Vector2.ZERO,57,53,c)
 			reset_view()
-			box(m.p.x-26,m.p.y-39,52,5,INK)
-			box(m.p.x-25,m.p.y-38,50*maxf(0,m.hp/m.max_hp),3,c)
+			box(m.p.x-26,m.p.y-52,52,5,INK)
+			box(m.p.x-25,m.p.y-51,50*maxf(0,m.hp/m.max_hp),3,c)
 			if role in ["spiral","bloom"] and not m.ally:
 				for j in 3: ring(m.p,31,c,2,m.angle+j*TAU/3,m.angle+j*TAU/3+.73)
 			if m.stun and not m.ally:

@@ -375,6 +375,7 @@ func az_barrage():
 			if az_volley>=cycles or elapsed<az_volley*.14: return
 			var strands=(2 if az_sparse else 3) if phase==1 else (3 if az_sparse else 5)
 			var sweep=lerpf(-.69,.69,float(az_volley)/(cycles-1))
+			if az_enraged(): sweep=.72*cos(az_volley*TAU/(cycles-1))
 			for j in 2:
 				var muzzle_at=az_paths[j][0]
 				if muzzle_at.distance_to(pos)<76: continue
@@ -437,10 +438,19 @@ func az_active(dt):
 
 # Spend at most one branch per sequence. Every branch has a new locked telegraph.
 func az_follow():
-	if phase!=2 or az_followed or az_practice or cd("snare") or cd("tether"): return false
+	if az_followed or az_practice or cd("snare") or cd("tether"): return false
 	if az_follow_cooldown>0: return false
 	var gap=boss.distance_to(pos)
 	var follow=""
+	if phase==1:
+		if boss_hp>AZ_HP*.62 or az_move not in ["fan","rush"]: return false
+		follow="rush" if az_move=="fan" else "lotus"
+		az_followed=true
+		az_follow_cooldown=4.
+		az_previous=follow
+		az_hits=0
+		az_warn(follow)
+		return true
 	match az_move:
 		"chain":
 			if az_hits!=2: return false
@@ -453,6 +463,7 @@ func az_follow():
 			if gap>AZ_OUTER+55. and not cd("silenced"): follow="prism"
 		"prism":
 			if gap<217: follow="cut"
+			elif az_enraged(): follow="gate"
 		"rush":
 			if gap>300: follow="fan"
 		"fan":

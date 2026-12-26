@@ -3,7 +3,9 @@ const Kit = preload("res://hangar.gd")
 const Audio = preload("res://sound.gd")
 const HAND_KEYS = [KEY_1,KEY_2,KEY_3,KEY_4]
 const MODES = HAND_KEYS
-const FORM_POS = [Vector2.ZERO,Vector2(720,213),Vector2(965,400),Vector2(720,587),Vector2(475,400)]
+var bindings=preload("res://controls.gd").new()
+func key_text(code): return bindings.text(code)
+
 const BOSS_HP = 71400.0
 const BOSS_DAMAGE=1.05
 const CORE_HALF_HEIGHT = 70.0
@@ -44,21 +46,21 @@ const BARRIER_COOLDOWN=50.
 const HIT_REGEN=1./6.
 var energy=MAX_EN:
 	set(value): energy=clampf(value,0.,MAX_EN)
-const MARK_COUNT=4
-const MARK_TRUE_DAMAGE=3000.
+const MARK_DAMAGE=.30
+const MARK_EXTENSION=3.
 const MARK_TIME=12.
 const MARK_COOLDOWN=2.*MARK_TIME
-const MARK_WIND=.25
-const MARK_FIRE=.5
-const MARK_WATER=.20
-const MARK_ENERGY=30.
-const MARK_HEAL=15.
-const MARK_WEAKEN_TIME=3.
+const CLEAN_TIME=10.
+var clean_time=0.
+var clean_bonus=false
+var wound=0.
+var interrupt_at=Vector2.ZERO
+func clean_flight(): return false
+
 const LASER_MAX=1.1
 var boss_mark={}
 var payload=preload("res://ordnance_system.gd").new()
-const SUPPORT_TILE=Rect2(987,157,234,121)
-const ZEKE_TILE=Rect2(987,528,234,121)
+
 
 func rejects(_source): return false
 
@@ -180,9 +182,10 @@ func boss_tempo():
 	return .85 if easy_boss() else 1.
 
 func incoming_multiplier(target=null):
+	var bonus=1.15 if clean_bonus else 1.
 	if easy_boss() and (target==null or target.get("wing",false) or target.get("role")=="pod"):
-		return 1.2
-	return 1.
+		return 1.2*bonus
+	return bonus
 
 const TIDE_RANGE=480.
 const TIDE_DAMAGE=110.
@@ -260,6 +263,9 @@ func _ready():
 	set_process_input(true)
 
 func begin(use_preview=false):
+	clean_time=0.
+	clean_bonus=false
+	wound=0.
 	support=Rig.new() if roze_selected else null
 	payload=preload("res://ordnance_system.gd").new()
 	roze=null
@@ -380,10 +386,20 @@ func choice_rect(i):
 func build_rect(i):
 	return Rect2(132+(i%2)*595,161+floori(i/2.0)*71,580,65)
 
+# The fifth sector follows the active pilot. Zeke is only selectable from Roze.
+func release_frame(): pass
+
+func support_sector():
+	return 5 if roze and kit.form==0 else 0
+
+func sector_pos(f):
+	var angle=TAU*(f-1 if f>=1 and f<=4 else 4)/5.
+	return Vector2(720,401)+Vector2.UP.rotated(angle)*265.
+
 func wheel_pick(p):
-	for f in range(1,5):
-		if Rect2(FORM_POS[f]-Vector2(111,65),Vector2(222,130)).has_point(p): return f
-	return 0
+	for f in [1,2,3,4,support_sector()]:
+		if Rect2(sector_pos(f)-Vector2(110,64),Vector2(220,128)).has_point(p): return f
+	return -1
 
 func _input(event):
 	if screen=="fight" and menu=="" and event is InputEventMouse and (event is InputEventMouseMotion or event.position!=Vector2.ZERO):
@@ -452,11 +468,13 @@ func _input(event):
 			cancel_menu()
 		elif menu=="wheel":
 			var f = MODES.find(key)+1
-			if support and mouse==1 and (SUPPORT_TILE.has_point(event.position) or ZEKE_TILE.has_point(event.position)):
-				request_support(ZEKE_TILE.has_point(event.position))
-				return
-			if mouse==1: f = wheel_pick(event.position)
-			if f: change_form(f)
+			if mouse==1:
+				f=wheel_pick(event.position)
+				if f in [0,5]:
+					if support: request_support(f==5)
+					else: release_frame()
+					return
+			if f>0: change_form(f)
 		elif mouse==1:
 			for i in choices.size():
 				if choice_rect(i).has_point(p):
@@ -574,7 +592,7 @@ func queue_attack(heavy,charged):
 		timers.input_window=buffer
 
 func direction():
-	return Vector2(float(Input.is_key_pressed(KEY_D))-float(Input.is_key_pressed(KEY_A)),float(Input.is_key_pressed(KEY_S))-float(Input.is_key_pressed(KEY_W))).normalized()
+	return Vector2(float(bindings.held(KEY_D))-float(bindings.held(KEY_A)),float(bindings.held(KEY_S))-float(bindings.held(KEY_W))).normalized()
 
 func close_select():
 	menu=""
@@ -659,14 +677,14 @@ func request_support(zeke=false,automatic=false):
 	if zeke:
 		if roze and kit.form==2: return
 		if not roze or support.links<2:
-			say("先按 0 召唤露世  /  需要 LINK ×2")
+			say("先按 "+key_text(KEY_0)+" 召唤露世  /  需要 LINK ×2")
 			return
 	elif not automatic:
 		if support.cooldown>0:
 			say("露世支援  /  %.1f 秒"%support.cooldown)
 			return
 		if roze and kit.form==0:
-			say("露世已出战  /  按 5 换装泽克")
+			say("露世已出战  /  按 "+key_text(KEY_5)+" 换装泽克")
 			return
 	var first=not support.called
 	if kit.form==3: payload.leave_water(self)
@@ -951,6 +969,8 @@ func jam(enhanced):
 	jam_fields.append(field)
 	if laser_charging() and not cd("immune"):
 		disrupt()
+		interrupt_at=boss
+		timers.jam_break=.79
 		timers.immune=JAM_RESIST
 		fx("scramble",boss,Color("78edff"),104,.5)
 		audio.cue("parry")
@@ -1027,13 +1047,11 @@ func active_marks(target):
 		if marks[f]<=t: marks.erase(f)
 	return marks
 
-func mark_weight(marks,f,attacker,burst):
-	var weight=1. if marks.has(f) and (burst or attacker!=f) else 0.
-	if marks.has(0) and (burst or attacker!=0): weight+=.5
-	return weight*2. if burst else weight
-
-# Damage and stagger multipliers, then flat true damage after all mitigation.
 const NO_MARK_BONUS=Vector3(1.,1.,0.)
+
+func signature(f):
+	if roze and f in [0,2]: return 5 if f==0 else 6
+	return f
 
 func mark_hit(target,at,f):
 	if f!=kit.form: return NO_MARK_BONUS
@@ -1041,51 +1059,18 @@ func mark_hit(target,at,f):
 		target.marks={}
 		target.mark_ready={}
 	var marks=active_marks(target)
-	var applied=not marks.has(f) and t>=target.mark_ready.get(f,0.)
-	if applied:
-		marks[f]=t+MARK_TIME
-		target.mark_ready[f]=t+MARK_COOLDOWN
-	var burst=applied and marks.size()==MARK_COUNT
-	var pursuit=0.
-	var pressure=0.
-	if roze and f in [0,2] and marks.has(f):
-		var key="comb" if f==0 else "fracture"
-		target[key]=1 if applied else target.get(key,0)+1
-		if target[key]>=5 or burst:
-			target[key]=0
-			if f==0:
-				pursuit=185.
-				fx("detonation",at,Color(Rig.HUES[f]),66,.24)
-			else:
-				pressure=1.5
-				pursuit=120.
-				fx("nova",at,Color(Rig.HUES[f]),62,.23)
-	var wind=mark_weight(marks,1,f,burst)
-	var fire=mark_weight(marks,2,f,burst)
-	var water=mark_weight(marks,3,f,burst)
-	var earth=mark_weight(marks,4,f,burst)
-	if water: energy+=MARK_ENERGY*water
-	if earth: hp=minf(MAX_HP,hp+MARK_HEAL*earth)
-	if burst:
-		if water:
-			target.weaken_until=t+MARK_WEAKEN_TIME
-			target.weaken=water
-		fx("resonance",at,frame_tint(f),74,.32)
-		effects.back().forms=marks.keys()
-		marks.clear()
-		if not cd("resound"):
-			audio.cue("chain")
-			timers.resound=.12
-		shake=maxf(shake,3.)
-	return Vector3(1.+MARK_WIND*wind,1.+MARK_FIRE*fire+pressure,pursuit+(MARK_TRUE_DAMAGE if burst else 0.))
-
-func incoming_scale(emitter):
-	var target=boss_mark if emitter==null else emitter
-	if not target.has("marks"): return 1.
-	var water=mark_weight(active_marks(target),3,kit.form,false)
-	# A consumed water mark needs a short window to affect subsequent enemy fire.
-	if t<target.get("weaken_until",0.): water=maxf(water,target.weaken)
-	return 1.-MARK_WATER*water
+	var id=signature(f)
+	var count=marks.size()-int(marks.has(id))
+	if not marks.has(id) and t>=target.mark_ready.get(id,0.):
+		for other in marks:
+			marks[other]=minf(t+MARK_COOLDOWN,marks[other]+MARK_EXTENSION)
+		marks[id]=t+MARK_TIME
+		target.mark_ready[id]=t+MARK_COOLDOWN
+		if count and not cd("resound"):
+			fx("resonance",at,frame_tint(f),49,.26)
+			effects.back().forms=marks.keys()
+			timers.resound=.16
+	return Vector3(1.+MARK_DAMAGE*count,1.,0.)
 
 func hit_unit(m,amount,f=-1):
 	if m.hp<=0 or m.ally>0 or amount<=0: return
@@ -1538,7 +1523,7 @@ func guard_factor():
 	return curve.back()
 
 func guard_pressed():
-	return Input.is_key_pressed(KEY_E)
+	return bindings.held(KEY_E)
 
 func guard_tick(dt):
 	var held=guard_pressed()
@@ -1570,7 +1555,7 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 	if hp<=0 or cd("hurt")>0: return
 	dmg=enemy_damage(dmg,emitter)
 	if roze and kit.form==2:
-		dmg=maxf(0.,dmg+[50,50,0,-50][roze.sealed.size()])
+		dmg=maxf(0.,dmg+50.)
 	if cd("eagle")>0:
 		if cd("reflect")>0 and cd("bounce")==0:
 			strike(dmg*2.0,52,true)
@@ -1589,7 +1574,6 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		timers.inv=0.37
 		fx("nova",pos,Color("6fcfff"),116,0.31)
 		return
-	dmg*=incoming_scale(emitter)
 	if guarding and blockable:
 		if cd("parry")>0:
 			timers.block_glow=0.32
@@ -1641,7 +1625,16 @@ func block_damage(dmg):
 	var damage=roundf(dmg*(1.-guard_factor()))
 	if damage>0: lose_health(damage,true)
 
+func damage_feedback(amount):
+	if amount<=0: return
+	wound=amount
+	timers.impact_red=.52
+	if clean_bonus: timers.clean_lost=1.
+	clean_time=0.
+	clean_bonus=false
+
 func lose_health(dmg,blocked):
+	last_loss=0.
 	if roze:
 		dmg=roze.absorb(self,dmg)
 		if dmg<=0: return
@@ -1649,6 +1642,7 @@ func lose_health(dmg,blocked):
 	var absorbed=minf(dmg,maxf(0.,energy-500.)) if kit.form==3 and melee else 0.
 	if support and not support.called and dmg-absorbed>=hp and hp>0:
 		if absorbed>0: energy-=absorbed
+		damage_feedback(hp)
 		request_support(false,true)
 		return
 	if not roze and dmg-absorbed>=hp and hp>0 and energy>=BARRIER_COST and not cd("barrier_cd"):
@@ -1670,6 +1664,7 @@ func lose_health(dmg,blocked):
 		dmg-=absorbed
 		fx("nova",pos,Color("58dcff"),93,.25)
 	last_loss=minf(hp,dmg)
+	damage_feedback(last_loss)
 	hp=maxf(0,hp-dmg)
 	timers.loss=.56
 	if not blocked:
@@ -1726,6 +1721,9 @@ func _process(delta):
 
 func simulate(dt):
 	t+=dt
+	if clean_flight():
+		clean_time+=dt
+		clean_bonus=clean_time>=CLEAN_TIME
 	shake=maxf(0,shake-32*dt)
 	if menu!="search":
 		var before_draw=kit.deck.size()
@@ -1757,7 +1755,7 @@ func simulate(dt):
 		pos+=lunge_dir*shift
 		lunge-=shift
 	elif cd("winch")>.09: timers.winch=.09
-	focus=arena!=Arena.LEGACY and Input.is_key_pressed(KEY_CTRL)
+	focus=arena!=Arena.LEGACY and bindings.held(KEY_CTRL)
 	if focus: speed*=.41
 	elif guarding or hold_time>0: speed*=0.52
 	if cd("dash")>0: pos+=dash_dir*1190*dt
@@ -1778,7 +1776,7 @@ func simulate(dt):
 		attack(request.heavy,request.charged)
 		if request.follow_up and can_finish(): queue_attack(true,false)
 	elif menu=="" and repeat_heavy: attack(true,false)
-	elif menu=="" and not spraying and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and hold_time<0: attack(false,false)
+	elif menu=="" and not spraying and bindings.held(-1) and hold_time<0: attack(false,false)
 	encounter(dt,rushing,firing,pulsing,returning_fire)
 	for i in range(jam_fields.size()-1,-1,-1):
 		jam_fields[i].life-=dt

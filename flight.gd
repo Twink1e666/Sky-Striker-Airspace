@@ -18,6 +18,7 @@ const SPELL_ART=[
 const FACILITIES=preload("res://art/facilities.png")
 
 func _ready():
+	if progress_path().begins_with("user://"): bindings.load_keys()
 	super()
 	heading.font_names=PackedStringArray(["Bahnschrift","Arial"])
 	heading.font_weight=750
@@ -125,7 +126,7 @@ const SIDE=Rect2(1311,19,85,75)
 const DIFFICULTY_BUTTON=Rect2(927,20,371,74)
 const HARD_TINT=Color("ff956b")
 const EASY_TINT=Color("56f4cd")
-const OPTIONS=[KEY_M,KEY_N,KEY_V]
+const OPTIONS=[KEY_M,KEY_N,KEY_V,KEY_K]
 var heading=SystemFont.new()
 var selected=0
 var drawer=false
@@ -205,6 +206,10 @@ func choose_home(i):
 	home_key([KEY_ENTER,KEY_B,KEY_T][i])
 
 func home_key(key):
+	if key==KEY_K:
+		bindings.edit()
+		screen="bindings"
+		return
 	var e=InputEventKey.new()
 	e.keycode=key
 	e.pressed=true
@@ -361,13 +366,64 @@ func settings_drawer():
 		var hot=Rect2(x+37,y,442,55).has_point(get_local_mouse_position())
 		box(37,y,442,55,Color("2d5665") if hot else Color("183345"))
 		box(37,y,4,55,LIME)
-		label(58,y+35,["M     全部声音","N     背景音乐","V     首次换装特写"][i],19)
+		label(58,y+35,["M     全部声音","N     背景音乐","V     首次换装特写","K     自定义键位"][i],19)
 		if i<3: label(403,y+35,"开" if [not audio.muted,not audio.music_off,show_intros][i] else "关",18,LIME)
 		arrow(458,y+27,1,ICE)
-	label(37,377,"战斗操作",22)
-	for i in 6:
-		label(41,424+i*46,["鼠标瞄准    /    本体每斩发射红色刀波","近战左左右    瞬发重斩    /    左右左    回旋斩","E    前 0.5 秒全挡，雫空衰减更慢","空格    闪避 1.5 秒，飒天 0.9 秒","Q    1 – 4 换装，0 露世，5 泽克" if roze_selected else "Q    打开轮盘后按 1 – 4 换装，0 解甲","1 2 3    手牌      4    机载技      G    回收"][i],17,ICE)
+	label(37,443,"战斗操作",22)
+	for i in 5:
+		var row=[[KEY_Q,"打开换装轮盘"],[KEY_X,"切换 A / B 模式"],[KEY_SPACE,"闪避 / 挣脱"],[KEY_E,"格挡，前 0.5 秒免伤"],[KEY_G,"回收手牌与机甲"]][i]
+		mid(91,498+i*48,key_text(row[0]),17,GOLD,97)
+		label(163,498+i*48,row[1],17,ICE)
 	reset_view()
+
+const KEY_SAVE=Rect2(1007,680,239,53)
+const KEY_RESET=Rect2(196,680,195,53)
+const KEY_BACK=Rect2(1107,64,139,53)
+func binding_cell(i):
+	return Rect2(196+536*floori(i/10.),148+51*(i%10),514,44)
+
+func binding_input(e):
+	var key=e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
+	var click=e is InputEventMouseButton and e.pressed
+	if bindings.waiting>=0:
+		if key==KEY_ESCAPE or (click and e.button_index==2):
+			bindings.waiting=-1
+			bindings.feedback=""
+		elif key: bindings.bind(key)
+		return
+	var at=e.position if click else Vector2.ZERO
+	if key==KEY_ESCAPE or (click and e.button_index==2) or KEY_BACK.has_point(at):
+		screen="ready"
+	elif KEY_RESET.has_point(at):
+		bindings.draft=bindings.ACTIONS.duplicate()
+		bindings.feedback=""
+	elif key==KEY_ENTER or KEY_SAVE.has_point(at):
+		if bindings.commit(): screen="ready"
+	elif click:
+		for i in bindings.draft.size():
+			if binding_cell(i).has_point(at):
+				bindings.waiting=i
+				bindings.feedback=""
+
+func binding_view():
+	box(0,0,1440,810,Color("040c20e6"))
+	panel(157,46,1126,716,PANEL,MINT)
+	label(196,108,"自定义键位",30)
+	label(420,104,"点击操作，然后按新键。菜单中的鼠标选择不受影响。",16,DIM)
+	mid(1177,99,"Esc   取消",18,ICE)
+	var cursor=get_local_mouse_position()
+	for i in bindings.draft.size():
+		var rect=binding_cell(i)
+		var active=i==bindings.waiting
+		draw_rect(rect,NAVY if active or rect.has_point(cursor) else Color("183248"))
+		var p=rect.position
+		label(p.x+22,p.y+29,bindings.TITLES[i],18,WHITE)
+		mid(p.x+395,p.y+29,"按下新键…" if active else bindings.title(bindings.draft[i]),18,GOLD if active else MINT,204)
+	draw_rect(KEY_RESET,NAVY)
+	mid(293,714,"恢复默认",18,ICE)
+	mid(701,714,bindings.feedback if bindings.feedback else ("Esc 取消录入" if bindings.waiting>=0 else "保存后生效"),16,GOLD,585)
+	draw_rect(KEY_SAVE,LIME if KEY_SAVE.has_point(cursor) else MINT)
+	mid(1126,714,"保存键位",20,INK)
 
 func _process(delta):
 	super(delta)
@@ -395,9 +451,6 @@ func _draw():
 	if screen=="collection":
 		catalogue()
 		return
-	if screen=="reward":
-		training_result()
-		return
 	if lesson>=0: range_world()
 	elif arena==Arena.AZALEA: az_world()
 	elif arena==Arena.ACE: ace_world()
@@ -411,6 +464,7 @@ func _draw():
 		for lane in beam_lanes:
 			draw_beam(lane)
 	ornaments()
+	if cd("jam_break"): draw_interrupt()
 	payload.paint(self)
 	fighter(now)
 	ordnance()
@@ -421,9 +475,12 @@ func _draw():
 	disc(pos,3,WHITE)
 	reticle()
 	draw_set_transform(-position)
+	if screen=="reward":
+		training_result()
+		return
 	if lesson>=0: range_hud()
 	else: hud()
-	if screen=="fight" and not menu and not cutin_left:
+	if lesson<0 and screen=="fight" and not menu and not cutin_left:
 		if arena!=Arena.ZEKE or (not capture and special not in ["line","hook"]): combo_hud()
 	if screen=="fight" and arena==Arena.ZEKE and capture: escape_prompt()
 	elif screen=="fight" and arena==Arena.ZEKE and z_intro>0: arrival_scene()
@@ -664,7 +721,7 @@ func escape_prompt():
 	var y=pos.y+(112 if pos.y<430 else -132)
 	panel(x-188,y-40,376,82,PANEL,GOLD)
 	mid(x,y-10,"处决倒计时   %.1f s   /   %d 伤害"%[capture,enemy_damage(HIGH)],18,RED,350)
-	mid(x,y+18,"连按空格挣脱    %d / %d"%[taps,ESCAPE_TAPS],22,GOLD,350)
+	mid(x,y+18,"连按 %s 挣脱    %d / %d"%[key_text(KEY_SPACE),taps,ESCAPE_TAPS],22,GOLD,350)
 	bar(x-164,y+26,328,6,capture/HOLD_TIME,GOLD)
 
 func zeke_world():
@@ -806,7 +863,53 @@ func combo_hud():
 		box(x-65,y+11,130*tags[i][2],2,tags[i][1])
 		mid(x,y+6,tags[i][0],15,tags[i][1],130)
 
+func draw_battery():
+	var hot=Color("ff6235")
+	var rim=Color("ffc454")
+	for b in battery:
+		if b.delay>1.18: continue
+		var f=1.-clampf(b.delay/minf(b.lead,1.18),0.,1.)
+		var fire=b.delay<=0
+		var c=hot if not fire else rim
+		var p=b.p
+		if b.mine:
+			disc(p,b.width,Color(c,.17 if not fire else .43))
+			ring(p,b.width,c,2.3)
+			ring(p,b.width*(1.35-.35*f),rim,2.,-PI*.5,TAU*f-PI*.5)
+			for i in 3:
+				var a=TAU*i/3.-t*3.
+				ring(p,26.-11.*f,c,5.,a,a+1.2)
+			plasma(4,p,46.+f*36.,46.+f*36.,rim)
+		else:
+			var axis=p.direction_to(b.end)
+			var span=axis.orthogonal()*b.width
+			if fire:
+				draw_line(p,b.end,Color(hot,.55),2.*b.width,true)
+				draw_line(p,b.end,rim,1.36*b.width,true)
+				draw_line(p,b.end,WHITE,b.width*.53,true)
+			else:
+				draw_line(p,b.end,Color(hot,.11+.1*f),2.*b.width)
+				for side in [-1,1]:
+					draw_line(p+span*side,b.end+span*side,Color(c,.66),1.4)
+				draw_dashed_line(p,b.end,Color(WHITE,.52+.44*f),1.5+f,18)
+			if p.x>0 and p.x<1440 and p.y>0 and p.y<810:
+				var u=smoothstep(0.,.32,salvo_clock)
+				var arm=(boss+Vector2(-36,signf(p.y-boss.y)*71.)).lerp(p,u)
+				if u<1.: draw_dashed_line(arm,p,Color(hot,.71),1.7,10.)
+				draw_set_transform(arm,axis.angle())
+				for side in [-1,1]:
+					poly([-32,side*(13+11*u),3,side*(10+10*u),32,side*6,-20,side*6],INK)
+					ln(-30,side*(13+11*u),3,side*(10+10*u),Color("9b99aa"),2)
+					ln(-22,side*12,20,side*9,hot,3)
+				plasma(4,Vector2(12,0),68*f,61*f,rim)
+				reset_view()
+	if battery:
+		var at=Vector2(clampf(boss.x,151,1289),clampf(boss.y-157,134,624))
+		panel(at.x-84,at.y-18,168,33,PANEL,hot)
+		mid(at.x,at.y+5,BATTERY_NAMES[hamp_last],17,rim)
+
 func core_telegraph():
+	if arena==Arena.HAMP: draw_battery()
 	# Brackets mark the same vertical band used for melee and projectile hits.
 	if cd("rush_warn") or cd("rush"):
 		var y=rush_y
@@ -936,17 +1039,35 @@ func status_icons():
 					for d in [-1,1]: ring(at+Vector2(d*3,-d*3),5,c,1.6)
 				"charge":
 					poly([x,y-10,x+2,y-2,x+9,y,x+2,y+2,x,y+10,x-2,y+2,x-9,y,x-2,y-2],c)
-				"B": mid(x,y+6,"B",16,c,20)
+				"B": mid(x,y+6,key_text(KEY_B),14,c,28)
 		ring(at,14,c,1.8,-PI/2,-PI/2+TAU*icons[i][1])
 		if icons[i][2]:
 			disc(at+Vector2(11,9),7,INK)
 			mid(at.x+11,at.y+13,icons[i][2],11,WHITE,14)
 
+var compact_hud=false
 func hud():
 	var tint=frame_tint(kit.form)
-	var lower=screen=="fight" and pos.x<614 and pos.y<267
-	if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] and boss.x<626 and boss.y<300 and (pos.x>614 or pos.y<267): lower=true
-	if lower: draw_set_transform(Vector2(0,486))
+	var padding=62. if compact_hud else 0.
+	var region=Rect2(0,0,514+padding,243+padding)
+	compact_hud=screen=="fight" and (region.has_point(pos) or (arena!=Arena.SWARM and region.has_point(boss)))
+	draw_set_transform(-position,0.,Vector2.ONE*.86)
+	if compact_hud:
+		# Keep the gauges anchored. Only translucent strips remain inside the flight path.
+		box(25,24,378,39,Color(PANEL,.44))
+		bar(39,32,285,9,hp/MAX_HP,Color(MINT,.73))
+		bar(39,48,285,6,energy/MAX_EN,Color(ICE,.7))
+		mid(360,50,ceili(hp),16,WHITE)
+		for i in 4:
+			var left=kit.slots[i] if i<3 else (roze.mounts[kit.form] if special_mount() else kit.mount_cd[kit.form])
+			var c=Color(ICE if left else MINT,.52)
+			box(32+91*i,72,84,3,c)
+			mid(74+91*i,95,key_text(HAND_KEYS[i])+("  %.1f"%left if left>0 and left<100 else ""),14,Color(WHITE,.68),88)
+	else: full_status(tint)
+	draw_set_transform(-position)
+	combat_details(tint)
+
+func full_status(tint):
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
 	label(119,48,frame_name(kit.form),20,tint)
@@ -954,10 +1075,10 @@ func hud():
 	var barrier_time=cd("barrier_cd")
 	var barrier_ready=not barrier_time and energy>=BARRIER_COST
 	if roze:
-		label(365,47,"LINK ×%d"%roze.links,14,GOLD)
-		var status="5  泽克"
+		label(354,47,("易伤+50" if kit.form==2 else "LINK ×%d"%roze.links),14,RED if kit.form==2 else GOLD)
+		var status=key_text(KEY_5)+"  泽克"
 		if kit.form==2:
-			status=["易伤 +50","增幅 ×1","三连闪","免伤就绪" if roze.ward else "免伤 %ds"%ceili(roze.ward_time)][roze.sealed.size()]
+			status=["待解放","增幅 ×1","三连闪","免伤就绪" if roze.ward else "免伤 %ds"%ceili(roze.ward_time)][roze.sealed.size()]
 		if roze.barrier>0: status="盾 %d"%ceili(roze.barrier)
 		if roze.fusion: status="蓄能 %.1f"%roze.fusion
 		elif roze.linked: status="坍缩中"
@@ -965,7 +1086,7 @@ func hud():
 		label(451,47,status,13,MINT)
 	elif support:
 		label(356,47,"LINK ×%d"%support.links,14,GOLD)
-		label(434,47,"0  露世" if not support.cooldown else "露世 %ds"%ceili(support.cooldown),14,Color("ff92c4") if not support.cooldown else DIM)
+		label(434,47,key_text(KEY_0)+"  露世" if not support.cooldown else "露世 %ds"%ceili(support.cooldown),14,Color("ff92c4") if not support.cooldown else DIM)
 	else:
 		label(371,47,"护盾 %ds"%ceili(barrier_time) if barrier_time else ("护盾就绪" if barrier_ready else "护盾待充"),13,MINT if barrier_ready else DIM)
 		label(446,47,"脱离已用" if revived else "脱离就绪",13,DIM if revived else GOLD)
@@ -979,7 +1100,7 @@ func hud():
 	mid(483,94,int(energy),15,ICE)
 	disc(Vector2(63,155),36,PANEL)
 	ring(Vector2(63,155),34,GOLD,3,-PI/2,-PI/2+TAU*clampf(1-kit.swap_cd/kit.swap_duration,0.002,1))
-	mid(63,164,"Q" if kit.swap_cd<=0 else "%.1f"%kit.swap_cd,24,GOLD)
+	mid(63,164,key_text(KEY_Q) if kit.swap_cd<=0 else "%.1f"%kit.swap_cd,24,GOLD)
 	for i in 4:
 		var fixed=i==3
 		var card=kit.mounts[kit.form] if fixed else kit.hand[i]
@@ -987,14 +1108,14 @@ func hud():
 		var cooldown=kit.mount_cd[kit.form] if fixed else kit.slots[i]
 		var accent=tint if fixed else (GOLD if kit.grave.size()>=3 else MINT)
 		panel(x,115,99,76,PANEL,accent)
-		label(x+61,141,["1","2","3","4"][i],19,accent)
+		mid(x+72,141,key_text(HAND_KEYS[i]),16,accent,52)
 		if roze and i in roze.sealed:
 			mid(x+49,175,"封锁",16,RED)
 			continue
 		if fixed and special_mount():
 			cooldown=roze.mounts[kit.form]
 			portrait(kit.form,Vector2(x+28,142),21)
-			var hint="5 泽克" if not kit.form else ("0 露世" if not roze.cooldown else "0 · %ds"%ceili(roze.cooldown))
+			var hint=key_text(KEY_5)+" 泽克" if not kit.form else (key_text(KEY_0)+" 露世" if not roze.cooldown else "0 · %ds"%ceili(roze.cooldown))
 			mid(x+72,159,hint,12,GOLD)
 			var title=Rig.MOUNTS[kit.form] if not cooldown else "%.1f s"%cooldown
 			mid(x+49,184,"已完全解放" if roze.sealed.size()==3 else title,15,WHITE)
@@ -1011,16 +1132,29 @@ func hud():
 		else:
 			mid(x+49,184,Kit.CARDS[card] if card>=0 else ("机载" if fixed else "空槽"),15 if card>=0 else 14,WHITE if card>=0 else DIM)
 	if screen=="fight": status_icons()
-	reset_view()
+
+func combat_details(tint):
 	panel(1177,24,237,45)
 	label(1196,54,"%02d : %02d"%[int(t/60),int(t)%60],20)
-	label(1305,53,"TAB  暂停",15,DIM)
+	label(1305,53,key_text(KEY_TAB)+"  暂停",15,DIM)
 	if screen=="fight":
-		if cd("loss"):
-			var fade=minf(1,cd("loss")*4.)
-			var p=Vector2(clampf(pos.x+57,55,1380),clampf(pos.y-50-(.56-cd("loss"))*66,157,666))
-			mid(p.x+1,p.y+1,"−%d"%roundi(last_loss),22,Color(INK,fade),100)
-			mid(p.x,p.y,"−%d"%roundi(last_loss),22,Color(GOLD if cd("block_glow") else RED,fade),100)
+		if clean_flight():
+			var msg="无伤  +15%" if clean_bonus else ("无伤中断" if cd("clean_lost") else "无伤  %d / 10"%int(clean_time))
+			mid(880,53,msg,16,GOLD if clean_bonus else (RED if cd("clean_lost") else ICE),164)
+			box(830,60,100*minf(clean_time/CLEAN_TIME,1.),2,GOLD if clean_bonus else MINT)
+		if cd("impact_red"):
+			var k=cd("impact_red")/.52
+			var tint_hit=Color("ff384e")
+			for i in 14:
+				var ink=Color(tint_hit,k*.49*pow(1.-i/14.,2.))
+				draw_rect(Rect2(i*3,i*3,1440-6*i,810-6*i),ink,false,3.1)
+			var p=Vector2(clampf(pos.x+67,72,1365),clampf(pos.y-45-(1.-k)*54,144,689))
+			var val="−%d"%ceili(wound)
+			var size=28+int(9*k*k)
+			mid(p.x+2,p.y+2,val,size,Color(INK,minf(1,k*5)),148)
+			mid(p.x,p.y,val,size,Color("ff5357",minf(1,k*5)),148)
+			for side in [-1,1]:
+				ring(pos,36.+(1.-k)*29,Color(tint_hit,k),3,side*PI/2-.8,side*PI/2+.8)
 		if cd("note")>0 and not cd("pulse"):
 			mid(770,129,notice,16,INK,430)
 			mid(769,128,notice,16,WHITE,430)
@@ -1113,45 +1247,61 @@ func intro():
 	elif arena==Arena.AZALEA: action="再战阿泽莉亚" if won else "重试阿泽莉亚"
 	mid(720,628,"ENTER     "+action,23,INK)
 
+func glow_sector(v,c):
+	for i in 3:
+		draw_rect(Rect2(v-Vector2(110,64),Vector2(220,128)).grow(2.+3.*i),Color(c,.35-.1*i),false,2.)
+
 func select_ui():
 	box(0,0,1440,810,Color("071323bb"))
 	var p=get_local_mouse_position()
 	if menu=="wheel":
-		disc(Vector2(720,400),91,PANEL)
-		ring(Vector2(720,400),93,GOLD,2)
-		mid(720,397,"LINK ×%d"%support.links if support else "即时换装",24)
-		mid(720,429,"点击换装" if support else "1 — 4   /   点击",16,GOLD)
-		for f in range(1,5):
-			var v=FORM_POS[f]
-			var c=Color(Kit.TINT[f])
-			var state=kit.blocked(f)
-			if (lesson==3 and f!=1) or (lesson==9 and f!=2): state="未开放"
-			panel(v.x-111,v.y-65,222,130,NAVY if wheel_pick(p)==f else PANEL,c)
-			portrait(f,v+Vector2(-67,-11),34,true)
-			mid(v.x+35,v.y-22,"%d  %s  ×%d"%[f,Kit.FORMS[f],kit.stock[f]],20,c)
-			mid(v.x+35,v.y+9,ROUTES[kit.form][f] if kit.form and f!=kit.form and not roze else Kit.TRAIT[f],14)
-			mid(v.x,v.y+46,Kit.CARDS[kit.mounts[f]] if state=="" else state,16,GOLD if state else DIM)
-		var hint="右键取消    /    0 解甲拔刀    /    离场机甲自动整备"
-		if support:
-			for tile in [SUPPORT_TILE,ZEKE_TILE]:
-				var z=tile==ZEKE_TILE
-				var active=roze and (kit.form==2)==z
-				var enabled=(roze and support.links>=2) if z else not support.cooldown
-				var origin=tile.position
-				var c=Color("ffc96b" if z else "ff82c5")
-				panel(origin.x,origin.y,tile.size.x,tile.size.y,NAVY if tile.has_point(p) or active else PANEL,c)
-				portrait(2 if z else 0,origin+Vector2(43,52),33,false,[ZEKE_ART,Rect2(488,12,280,280)] if z else [ROZE_PORTRAIT,ROZE_FACE])
-				mid(origin.x+151,origin.y+38,"5  泽克" if z else "0  露世",21,c)
-				mid(origin.x+151,origin.y+65,"LINK ≥ 2   −1" if z else "LINK +1",15,ICE)
-				var state=("需要露世出战" if z else "冷却 %.1f 秒"%support.cooldown)
-				if enabled: state="点击装备" if z else ("点击召唤" if support.called else "召唤并回满生命")
-				if active: state="已装备" if z else "已出战"
-				mid(origin.x+117,origin.y+102,state,16,MINT if active else (WHITE if enabled else DIM))
-			var call="0  露世支援" if not support.cooldown else "0  露世冷却 %ds"%ceili(support.cooldown)
-			if roze and not kit.form: call="露世已出战"
-			var link="泽克已装备" if roze and kit.form==2 else "5  露世 → 泽克    −1 LINK"
-			hint=call+"     /     "+link+"     /     1 – 4  零衣换装"
-		mid(720,702,hint,18,WHITE,780)
+		var center=Vector2(720,401)
+		ring(center,265.,Color(ICE,.31),2.)
+		for i in 60:
+			var axis=Vector2.UP.rotated(i*TAU/60.)
+			draw_line(center+axis*253,center+axis*260,Color(ICE,.42),1.5)
+		var hover=wheel_pick(p)
+		var extra=support_sector()
+		disc(center,94,PANEL)
+		ring(center,94,GOLD,2)
+		mid(720,397,"LINK ×%d"%support.links if support else "即时换装",23)
+		mid(720,430,key_text(KEY_Q)+"  取消",16,GOLD)
+		for f in [1,2,3,4,extra]:
+			var v=sector_pos(f)
+			var c=Color(Kit.TINT[f]) if f in [1,2,3,4] else (Color("ff86ba") if support else ICE)
+			var state=""
+			var skill=""
+			var title=""
+			var data=[]
+			if f in [1,2,3,4]:
+				state=kit.blocked(f)
+				if (lesson==3 and f!=1) or (lesson==9 and f!=2) or (lesson==10 and f!=4): state="未开放"
+				title=key_text(MODES[f-1])+"  "+Kit.FORMS[f]+"  ×%d"%kit.stock[f]
+				skill=ROUTES[kit.form][f] if kit.form and f!=kit.form and not roze else Kit.TRAIT[f]
+				if not state: state=Kit.CARDS[kit.mounts[f]]
+			elif f==5:
+				title=key_text(KEY_5)+"  泽克"
+				skill="消耗 1 LINK"
+				state="禁限解放" if support.links>=2 else "需要 2 LINK"
+				data=[ZEKE_ART,Rect2(488,12,280,280)]
+			elif support:
+				title=key_text(KEY_0)+"  露世"
+				skill="LINK +1"
+				state="冷却 %.1f s"%support.cooldown if support.cooldown else ("蜂群护盾" if support.called else "首次召唤回满生命")
+				data=[ROZE_PORTRAIT,ROZE_FACE]
+			else:
+				title=key_text(KEY_0)+"  零衣"
+				skill="解甲拔刀"
+				state="已出战" if not kit.form else ("冷却 %.1f s"%kit.swap_cd if kit.swap_cd else "脱离当前机甲")
+			if hover==f:
+				draw_line(center.direction_to(v)*96+center,v,c,2.)
+				glow_sector(v,c)
+			panel(v.x-110,v.y-64,220,128,NAVY if hover==f else PANEL,c)
+			portrait(f if f<5 else 2,v+Vector2(-66,-12),32,true,data)
+			mid(v.x+36,v.y-22,title,18,c,142)
+			mid(v.x+36,v.y+8,skill,14,ICE,142)
+			mid(v.x,v.y+43,state,16,WHITE if hover==f else DIM,210)
+		mid(720,766,"点击头像换装    ·    右键取消",16,ICE)
 		return
 	var recover=menu=="recover_form"
 	var title={"search":"交闪   /   检索魔法","recover_card":"回收魔法","recover_form":"回收机甲","base":"大力神基地  /  回收魔法"}[menu]
@@ -1215,18 +1365,17 @@ func guide():
 	panel(146,74,1148,672,PANEL,MINT)
 	label(194,137,"战术暂停",34)
 	label(524,133,"N  音乐"+("关" if audio.music_off else "开"),18,ICE)
-	label(711,133,"TAB  继续     V  战斗特写"+("开" if show_intros else "关")+"     M  "+("打开声音" if audio.muted else "静音"),18,ICE)
+	label(711,133,key_text(KEY_TAB)+"  继续     V  战斗特写"+("开" if show_intros else "关")+"     M  "+("打开声音" if audio.muted else "静音"),18,ICE)
 	var rows=[
-		["W A S D","鼠标瞄准，Ctrl 低速，擦弹补给"],
-		["空格","提前闪避每剩 1 秒消耗 600 EN"],
-		["E","格挡反击  /  被抓后连按三次空格" if arena==Arena.ZEKE else "格挡后下一击 +40%，精准 +65%"],
-		["Caps Lock / X","切换 A / B 模式，本体除外"],
-		["左键 / 右键",["剑斩 / 蓄力重斩","自瞄 / 激光蓄力至 1.1 秒" if melee else "追踪导弹 / 爆裂弹","剑斩 / 爆炎十字" if melee else "火焰刀波 / 持续喷火","斩击 / 回旋水刃" if melee else "连射 / 蓄力水炮","重拳 / 蓄力重拳" if melee else "飞拳 / 飞拳散射"][kit.form]],
-		["左左右 / 左右左","瞬发满蓄重斩 / 回旋清弹"],
-		["Q → 1 – 4","先开轮盘再换装，Q → 0 解甲"],
-		["1   2   3   /   4","手牌 −150 EN / 机载 −450 EN"],
+		["%s %s %s %s"%[key_text(KEY_W),key_text(KEY_A),key_text(KEY_S),key_text(KEY_D)],"鼠标瞄准，"+key_text(KEY_CTRL)+" 低速，擦弹补给"],
+		[key_text(KEY_SPACE),"提前闪避每剩 1 秒消耗 600 EN"],
+		[key_text(KEY_E),"格挡反击  /  被抓后连按三次"+key_text(KEY_SPACE) if arena==Arena.ZEKE else "格挡后下一击 +40%，精准 +65%"],
+		[key_text(KEY_X),"切换 A / B 模式，本体除外"],
+		[key_text(-1)+" / "+key_text(-2),["剑斩 / 蓄力重斩","自瞄 / 激光蓄力至 1.1 秒" if melee else "追踪导弹 / 爆裂弹","剑斩 / 爆炎十字" if melee else "火焰刀波 / 持续喷火","斩击 / 回旋水刃" if melee else "连射 / 蓄力水炮","重拳 / 蓄力重拳" if melee else "飞拳 / 飞拳散射"][kit.form]],
+		["轻轻重 / 轻重轻","瞬发满蓄重斩 / 回旋清弹"],
+		[key_text(KEY_Q)+" 换装",key_text(KEY_0)+(" 露世   /   "+key_text(KEY_5)+" 泽克" if support else " 解甲拔刀")],
+		["%s  %s  %s / %s"%[key_text(KEY_1),key_text(KEY_2),key_text(KEY_3),key_text(KEY_4)],"手牌 −150 EN / 机载 −450 EN"],
 	]
-	if support: rows[6][1]="1 – 4 零衣换装   /   0 露世   /   5 泽克"
 	if special_mount():
 		rows[7][1]="手牌 −150 EN / 机载不耗能" if not kit.form else "手牌 −150 EN / 歼星炮命中耗尽 EN"
 		if kit.form==0:
@@ -1236,8 +1385,8 @@ func guide():
 			rows[4][1]="连斩 / 蓄力分裂刀波" if melee else "齐射 / 突进斩，满蓄 1.1 秒"
 			rows[5]=["三连斩" if melee else "满蓄命中","穿身追斩" if melee else "三机锁定激光"]
 	for i in rows.size():
-		label(198,207+i*49,rows[i][0],18,GOLD)
-		label(366,207+i*49,rows[i][1],17)
+		label(198,207+i*49,rows[i][0],16,GOLD,166)
+		label(366,207+i*49,rows[i][1],16,WHITE,308)
 	ln(677,173,677,611,Color("3c546e"))
 	label(712,205,"当前武装    /    "+frame_name(kit.form),22,MINT)
 	for i in 4:
@@ -1248,13 +1397,13 @@ func guide():
 			continue
 		if i==3 and special_mount():
 			portrait(kit.form,Vector2(741,y+9),28)
-			label(786,y,"4    "+Rig.MOUNTS[kit.form]+("   50 s" if kit.form==0 else "   45 s"),19,GOLD)
-			label(786,y+34,"护盾 1500，5 秒内衰减至零" if kit.form==0 else "封一手牌，依次增伤、三闪、免伤并蓄能歼星炮",15)
+			label(786,y,key_text(KEY_4)+"    "+Rig.MOUNTS[kit.form]+("   50 s" if kit.form==0 else "   装备后 15 s  /  冷却 45 s"),19,GOLD)
+			label(786,y+34,"护盾 1500，5 秒内衰减至零" if kit.form==0 else "依次增伤、三闪、免伤与歼星炮。易伤 +50 常驻",15)
 			continue
 		if id>=0: paint_art(id,Vector2(741,y+9),57)
-		label(786,y,["1","2","3","4"][i]+"    "+(Kit.CARDS[id] if id>=0 else "空槽"),19,GOLD)
+		label(786,y,key_text(HAND_KEYS[i])+"    "+(Kit.CARDS[id] if id>=0 else "空槽"),19,GOLD)
 		if id>=0: label(786,y+34,Kit.DESC[id],14)
-	var tip="格挡前 0.5 秒免伤，雫空衰减较慢。松开 E 满 0.3 秒恢复。"
+	var tip="格挡前 0.5 秒免伤，雫空衰减较慢。松开格挡满 0.3 秒恢复。"
 	if kit.form==3:
 		tip="受击后 2 秒内增伤衰减，斩击附带分裂巨浪，蓄力回旋三轮散射。" if melee else "轻击留下半透明水印，蓄力命中引爆水印。换装清除水印。"
 	elif kit.form==4:
@@ -1263,15 +1412,15 @@ func guide():
 		tip="第三次解放后蓄能 3 秒，锁定生命最高的敌人。解体后停机 10 秒。"
 	label(198,596,tip,15,ICE)
 	label(718,596,"牌库 %d    墓地 %d    回收 %d%%"%[kit.deck.size(),kit.grave.size(),supply],16,ICE)
-	label(198,628,"同色每五击    露世追爆  ·  泽克破衡    /    雫空减伤回能  ·  魁奈回血" if roze else "异色命中    飒天增伤  ·  燎里增失衡  ·  雫空减伤回能  ·  魁奈回血  ·  零衣全效减半",16,WHITE)
-	label(872,628,"标记 12 秒，冷却 24 秒，四色引爆 +%d 真伤"%MARK_TRUE_DAMAGE,15,GOLD)
+	label(198,628,"每枚异色标记使伤害 +30%    ·    新标记延长旧标记 3 秒    ·    持续 12 秒 / 冷却 24 秒",16,WHITE)
+	label(947,628,"连续 10 秒无伤  ·  增伤 15%",16,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
-	label(198,681,"露世每 60 秒可召唤，LINK +1。首次召唤回满生命，未召唤时致命伤自动呼叫。露世有 2 LINK 可按 5 换装泽克。" if support else "致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
+	label(198,681,"露世每 60 秒可召唤，LINK +1。首次召唤回满生命，未召唤时致命伤自动呼叫。露世有 2 LINK 可按 %s 换装泽克。"%key_text(KEY_5) if support else "致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
 	if encounter_help():
 		label(198,718,encounter_help(),16,MINT)
 	elif arena==Arena.AZALEA:
 		label(198,718,"30% 换装    ·    镰刃内圈安全    ·    绕后破盾    ·    干扰波可打断双瞳齐射",17,AZ_VIOLET)
-	else: label(198,718,"G 回收    ·    B 墓地满 12 张时洗回 6 张发动联合轰击    ·    "+("0 召唤露世" if support else "Q → 0 解甲拔刀"),17,DIM)
+	else: label(198,718,"%s 回收    ·    %s 墓地满 12 张时洗回 6 张发动联合轰击    ·    "%[key_text(KEY_G),key_text(KEY_B)]+(key_text(KEY_0)+" 召唤露世" if support else key_text(KEY_Q)+" → "+key_text(KEY_0)+" 解甲拔刀"),17,DIM)
 	label(1010,718,"Backspace  返回整备",17,GOLD)
 
 func catalogue():
@@ -1296,29 +1445,41 @@ func catalogue():
 	mid(720,767,"B   /   返回整备",21,MINT)
 
 func training_result():
-	var row=LESSONS[lesson]
 	var last=lesson==LESSONS.size()-1
-	box(0,0,1440,810,Color("051429ab"))
-	panel(350,93,740,629,PANEL,MINT)
-	mid(720,145,"实战许可已获取" if last else "训练完成    /    %02d   %s"%[lesson+1,row[0]],28,MINT,620)
-	mid(720,193,"魔法解锁     ·     %02d  /  13"%unlocked(lesson+1).size(),19,ICE)
-	var ids=row[4]
-	for i in ids.size():
-		var x=720+(i-(ids.size()-1)*0.5)*298
-		var id=ids[i]
-		panel(x-106,216,212,212,NAVY,GOLD)
-		paint_art(id,Vector2(x,322),200)
-		mid(x,463,Kit.CARDS[id],25,GOLD)
-		mid(720,503+30*i,Kit.DESC[id],18,WHITE,690)
-	if not last: mid(720,553,"下一课    /    "+LESSONS[lesson+1][0],18,ICE,660)
-	else: mid(720,553,"三贤者   /   零衣，敌机越过边界了。我们等你回来。",18,ICE,660)
-	panel(521,587,398,65,MINT)
-	mid(720,628,"ENTER    选择章节" if last else "ENTER    继续训练",22,INK,388)
-	var back="B  调整卡组       Esc  返回整备" if last else "Esc  返回整备    ·    进度已保存"
-	mid(720,692,"进度写入失败，请在本次游戏内继续" if progress_error else back,16,RED if progress_error else DIM,600)
+	var k=smoothstep(.23,.68,finish_age)
+	if k<=0: return
+	var tint=Color(MINT,k)
+	var y=667.+18.*(1.-k)
+	panel(394,y,652,89,Color(PANEL,k*.95),tint)
+	label(421,y+37,("飞行训练完成" if last else "完成   /   "+LESSONS[lesson][0]),21,tint)
+	var cards=[]
+	for id in LESSONS[lesson][4]: cards.append(Kit.CARDS[id])
+	var note="解锁   "+"、".join(cards)
+	if lesson==10: note="异色追击 +30%    ·    旧标记延长 3 秒"
+	label(421,y+67,"未能保存进度" if progress_error else note,16,Color(ICE,k))
+	mid(899,y+53,"Enter   选择章节" if last else "Enter   "+LESSONS[lesson+1][0]+"   〉",19,Color(WHITE,k),280)
+	mid(720,y+116,"Esc   返回大厅",14,Color(ICE,k))
+
+func draw_interrupt():
+	var k=1.-cd("jam_break")/.79
+	var c=Color(MINT,minf(1.,(1.-k)*4.))
+	for j in 12:
+		var a=TAU*j/12.+k*.32
+		var r=72+93*(1.-pow(1.-k,3.))
+		ring(interrupt_at,r,c,3.,a,a+.32)
+		var axis=Vector2.RIGHT.rotated(a)
+		draw_line(interrupt_at+axis*(r-28),interrupt_at+axis*(r-8),c,2.)
+	for side in [-1,1]:
+		var v=Vector2(44,side*44)*(1.+k*.4)
+		draw_line(interrupt_at-v,interrupt_at+v,Color(INK,c.a),11.)
+		draw_line(interrupt_at-v,interrupt_at+v,c,6.)
+	var p=Vector2(clampf(interrupt_at.x,125,1315),maxf(182,interrupt_at.y-124-17*k))
+	panel(p.x-89,p.y-24,178,42,Color(PANEL,c.a),c)
+	mid(p.x,p.y+5,"蓄力中断",22,c)
 
 func range_world():
 	if lesson==0:
+		if successes>=GATES.size(): return
 		var target=GATES[successes]
 		draw_dashed_line(pos,target,Color("c2fffa99"),2,10)
 		plasma(5,target,152,152,Color(MINT,0.8))
@@ -1346,57 +1507,58 @@ func range_world():
 		if not in_flight: box(93,locked_y-12,961,24,Color("f7456331"))
 		draw_dashed_line(Vector2(93,locked_y),Vector2(1040,locked_y),Color("ff657a"),2.6,10)
 		if in_flight and shots.size()>0 and shots[0].p.x<510 and lesson in [5,6]:
-			mid(280,524,"空格  现在！" if lesson==5 else "E  格挡",25,GOLD)
+			mid(280,524,key_text(KEY_SPACE)+"  现在！" if lesson==5 else key_text(KEY_E)+"  格挡",25,GOLD)
+	if lesson==10 and active_marks(boss_mark).has(3):
+		ring(boss,114.,Color(Kit.TINT[3]),3.,-PI/2,-PI/2+TAU*minf(1.,(boss_mark.marks[3]-t)/MARK_TIME))
 	if lesson==11:
 		bar(783,164,439,12,boss_hp/TRIAL_HP,RED)
 		label(1246,178,"%d"%ceili(boss_hp),21,WHITE)
 
 func range_hud():
-	var row=LESSONS[lesson]
-	var title=["基础飞行","武装训练","实战考核"][0 if lesson<7 else (1 if lesson<11 else 2)]
-	panel(34,28,435,117,PANEL,MINT)
-	label(59,68,"%s     /     %02d   —   12"%[title,lesson+1],18,MINT)
-	label(57,117,row[0],31,WHITE)
-	for j in LESSONS.size(): box(59+j*32,131,27,4,MINT if j<=lesson else Color("365171"))
-	panel(483,28,920,117,PANEL,ICE)
-	label(514,77,row[2],23,WHITE)
-	label(515,119,row[3],18,DIM)
-	transmission()
-	var action=row[1]
-	match lesson:
-		0,1: action+="      %d / 3"%successes
-		2:
-			if hold_time>=0: action="按住右键蓄力" if hold_time<0.55 else "松开右键！"
-		4: action+="      %d / 2"%successes
-		7:
-			if summary.hands: action="4    机载技能" if not summary.mounts else "等待命中"
-			elif summary.mounts: action="1    手牌"
-		8:
-			if cd("windup"): action="1    干扰波"
-		9:
-			if kit.form==2: action="左键    斩击" if cd("blaze") else "4    烈火再燃"
-		11:
-			action="换装 %s     手牌 %s     击毁训练机"%["完成" if summary.swaps else "待命","完成" if summary.hands else "待命"]
-	panel(34,662,1370,121,PANEL,MINT)
-	portrait(kit.form,Vector2(98,723),41)
-	label(156,708,frame_name(kit.form)+"   /   "+("B 模式" if melee else "A 模式") if kit.form else frame_name(0),20,WHITE)
-	bar(156,728,169,8,energy/MAX_EN,ICE)
-	label(156,762,"EN %d"%roundi(energy)+("    格挡 %d%%"%roundi(guard_factor()*100) if guarding else ""),15,DIM)
-	if lesson>=7:
-		for j in 4:
-			var x=368+j*145
-			var id=kit.hand[j] if j<3 else kit.mounts[kit.form]
-			if id>=0: paint_art(id,Vector2(x+26,713),49)
-			var left=kit.slots[j] if j<3 else kit.mount_cd[kit.form]
-			label(x+60,719,["1","2","3","4"][j],21,MINT if j<3 else GOLD)
-			label(x,764,("%.1f s"%left if left>0 and left<100 else (Kit.CARDS[id] if id>=0 else "空槽")),16,ICE)
-		label(970,710,"墓地 %02d     牌库 %02d"%[kit.grave.size(),kit.deck.size()],18,ICE)
-		label(970,754,"G  回收  %d%%"%supply,18,GOLD)
-	else:
-		label(386,716,"魔法档案     %02d / 13"%unlocked(lesson).size(),19,MINT)
-		for j in unlocked(lesson).size(): paint_art(unlocked(lesson)[j],Vector2(641+j*55,721),46)
-	label(1204,708,"Tab  暂停",17,ICE)
-	label(1204,754,"Backspace  重练",17,DIM)
-	var tip=notice if cd("note")>0 and lesson in [4,5,6,11] else action
-	panel(476,598,488,49,PANEL,GOLD)
-	mid(720,631,tip,20,GOLD,471)
+	if menu!="": return
+	var shot=key_text(-1)
+	var heavy=key_text(-2)
+	var q=key_text(KEY_Q)
+	var hand=key_text(KEY_1)
+	var mount=key_text(KEY_4)
+	var tips=[
+		["  ".join([key_text(KEY_W),key_text(KEY_A),key_text(KEY_S),key_text(KEY_D)]),"飞入发光航标    %d / 3"%successes,"零衣的受击点是身前的白点"],
+		[shot,"瞄准训练机，刀波命中 %d / 3"%successes,"零衣每次挥刀都会发出刀波"],
+		[heavy,"按住蓄力，松开使出突进重斩","也可用轻击、轻击、重击快速连招"],
+		[q+"  →  "+hand,"打开轮盘，换装飒天","飒天擅长追踪和闪避，切到 B 模式会自动瞄准"],
+		[key_text(KEY_W)+" / "+key_text(KEY_S),"等红线锁定，再上下移动    %d / 2"%successes,"连续避开两次射击"],
+		[key_text(KEY_SPACE),"松开方向键，子弹进入金色区时闪避","飒天闪避冷却只有 0.9 秒"],
+		[key_text(KEY_E),"接近时格挡，挡住后松开","前 0.5 秒完全格挡，雫空的防御衰减更慢"],
+		[hand,"用手牌发射虎鲨炮","手牌消耗 150 EN，机载魔法消耗 450 EN"],
+		[hand,"发动交闪，选取干扰波","蓄力时打断主炮，可以截停激光"],
+		[q+"  →  "+key_text(KEY_2),"换装燎里","燎里擅长近身爆发，蓄力重击打出爆炎十字"],
+		[key_text(KEY_G),"打开回收，选择飒天","回收能修复机甲并将墓地魔法洗回牌库"],
+		[q,"任选一台机甲","实战演练    ·    换装、用手牌，再击毁训练机"]]
+	var row=tips[lesson]
+	if lesson==7 and summary.mounts and not summary.hands: row[1]="发射虎鲨炮"
+	if lesson==2 and hold_time>=.55: row[1]="松开重击，突进！"
+	if lesson==7 and summary.hands and not summary.mounts: row=[mount,"释放矢量冲击波","飒天的机载魔法能拦截来弹"]
+	if lesson==8 and kit.hand[0]==3: row=[hand,"打断正在蓄力的主炮","主炮被打断后会短暂免疫干扰"]
+	if lesson==9 and kit.form==2:
+		row=[shot,"贴近训练机，斩中目标","点燃的刀刃会在命中时引爆"] if cd("blaze") else [mount,"发动烈火再燃","燎里用强化斩追击近处目标"]
+	if lesson==10:
+		if successes==1: row=[shot,"用雫空射击，给目标挂上蓝色标记","雫空擅长防御，受击后有两秒增伤"]
+		elif successes==2:
+			row=[q+"  →  "+mount,"趁蓝色标记还在，换装魁奈","魁奈的飞拳命中会散出碎片"]
+			if kit.form==4: row=[shot,"用飞拳命中蓝色标记","每枚异色标记增伤 30%，新标记给旧标记续 3 秒"]
+	if lesson==11 and summary.swaps:
+		row=[shot,"击毁训练机","切换机甲追击标记，叠加伤害"] if summary.hands else [hand,"使用一张手牌","注意躲避来弹"]
+	if cd("note")>0 and lesson in [4,5,6]: row[2]=notice
+	var c=frame_tint(kit.form)
+	panel(408,39,624,101,PANEL,c)
+	portrait(kit.form,Vector2(466,89),34)
+	label(520,77,"%02d / %02d     %s    ·    %s"%[lesson+1,LESSONS.size(),frame_name(kit.form),LESSONS[lesson][0]],16,c)
+	label(520,115,row[1],22,WHITE,468)
+	bar(409,137,621,3,(lesson+1.)/LESSONS.size(),c)
+	if screen=="pause": return
+	var w=clampf(float(str(row[0]).length())*14+48.,102.,360.)
+	panel(720-w*.5,666,w,45,NAVY,GOLD)
+	mid(720,697,row[0],21,GOLD,w-12.)
+	mid(720,748,row[2],18,INK,890)
+	mid(720,746,row[2],18,WHITE,890)
+	mid(1298,768,key_text(KEY_TAB)+"  暂停    /    退格  重练",14,ICE,270)

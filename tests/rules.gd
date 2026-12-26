@@ -119,6 +119,7 @@ func density():
 					g.pattern()
 					if g.hamp_last in ["spread","missiles"]: count+=1
 					g.shots.clear()
+					g.battery.clear()
 					g.timers.clear()
 				elif g.choose_move(760) in ["burst","orbit"]: count+=1
 			totals.append(count)

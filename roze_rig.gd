@@ -4,6 +4,7 @@ const NAMES={0:"露世",2:"泽克"}
 const HUES={0:"ff759e",2:"ff4ab2"}
 const MOUNTS={0:"蜂群护盾",2:"禁限解放"}
 const RECALL=60.
+const ZEKE_START_CD=15.
 var called=false
 var cooldown=0.
 var mounts={0:0.,2:0.}
@@ -32,6 +33,7 @@ func enter(g,zeke):
 	entry_axis=g.aim()
 	if zeke:
 		links-=1
+		mounts[2]=maxf(mounts[2],ZEKE_START_CD)
 	else:
 		called=true
 		cooldown=RECALL
