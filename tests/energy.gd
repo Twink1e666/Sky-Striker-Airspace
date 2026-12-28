@@ -79,7 +79,7 @@ func protection():
 	g.hp=1
 	g.energy=1500
 	g.hurt(400)
-	check(g.hp==1 and g.energy==1000 and not g.cd("barrier_cd"),"Shizuku absorption precedes barrier")
+	check(g.hp==1 and g.energy==750 and not g.cd("barrier_cd"),"Shizuku absorption precedes barrier")
 	setup(4)
 	g.hp=150
 	g.energy=1400
@@ -90,6 +90,32 @@ func protection():
 	g.timers.inv=0.
 	g.hurt(150)
 	check(g.hp==25 and g.energy==75 and g.cd("barrier_cd")==50,"lethal guard chip triggers barrier")
+
+func shizuku():
+	setup(3,true)
+	g.energy=500
+	g.lose_health(155,false)
+	check(not g.cd("water_guard") and g.hp==1345 and g.energy==500,"reserve doesn't consume the passive")
+	g.energy=1100
+	g.lose_health(200,true)
+	check(g.energy==800 and g.hp==1345 and g.cd("water_guard")==15,"charged only for absorbed damage")
+	g.lose_health(140,false)
+	check(g.energy==800 and g.hp==1205,"no second guard")
+	g.fit(2)
+	g.fit(3)
+	g.melee=true
+	step(898)
+	check(g.cd("water_guard")>0.,"15 second cooldown persists between suits")
+	step(4)
+	g.energy=650
+	var before=g.hp
+	g.lose_health(160,false)
+	check(g.energy==500 and g.hp==before-60 and g.cd("water_guard")==15,"guard returns and respects floor")
+	setup(3,true)
+	g.hp=100
+	g.energy=1200
+	g.lose_health(800,false)
+	check(g.energy==0 and g.cd("barrier_cd") and not g.cd("water_guard"),"lethal barrier pays once")
 
 func boss_tuning():
 	for kind in [1,2]:
@@ -118,6 +144,7 @@ func run():
 	hand_energy()
 	early_dash()
 	protection()
+	shizuku()
 	boss_tuning()
 	print("ENERGY ",count," failures ",errors)
 	g.free()

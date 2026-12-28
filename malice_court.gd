@@ -27,7 +27,10 @@ var deck=[RABBIT,CAT,MOUSE,HARE]
 var waves=0
 var summons=[]
 var pause_spawn=0.
-var switch_in=0.
+const CHANGE_NOTICE=.62
+var outfit_damage=0.
+var first_form=-1
+var mixed=false
 var switch_left=0.
 var previous=-1
 var warning=0.
@@ -57,7 +60,6 @@ func start(g):
 	g.old_health=max_life
 	g.pilot=g.actor(g.chapter,g.boss)
 	deck.shuffle()
-	switch_in=randf_range(7.6,10.2)
 	g.timers.inv=arrival+.25
 	g.audio.cue("alert")
 
@@ -75,11 +77,25 @@ func take_turn(a,mode,seconds):
 func kill_orders(id):
 	traps=traps.filter(func(h):return h.owner!=id)
 
+func change_target():
+	return max_life*(.30 if mixed else .15)
+
+# Count only damage actually lost by the active board. A threshold
+# already reached cannot be cancelled by a delayed projectile.
+func register_hit(form,loss):
+	if king.unit==HEART or switch_left or warning or loss<=0.: return
+	if first_form<0: first_form=form
+	if form!=first_form: mixed=true
+	outfit_damage+=loss
+	if outfit_damage+.001>=change_target(): warning=.001
+
 func shift(g,crown=false):
 	previous=king.unit
 	king.unit=HEART if crown else 1-previous
 	switch_left=2.55 if crown else 1.47
-	switch_in=randf_range(7.3,11.7)
+	outfit_damage=0.
+	first_form=-1
+	mixed=false
 	warning=0.
 	last_lock=0.
 	king.dash=false
@@ -93,7 +109,7 @@ func shift(g,crown=false):
 	g.fx("nova",king.p,HUES[king.unit],226,.58)
 	if not crown: return
 	g.phase=2
-	deal_in=7.5
+	deal_in=4.8
 	max_life=87500.
 	g.boss_hp=max_life
 	g.old_health=max_life
@@ -237,14 +253,26 @@ func sentries(g,dt):
 			g.fx("impact",m.p,HUES[m.card_suit],56,.18)
 	if switch_left>0 or pawns.size()>=2 or g.cd("broken"): return
 	deal_in-=dt*g.boss_tempo()
-	if count or deal_in>0: return
-	deal_in=15. if g.phase==1 else 12.
-	for j in (2 if hard and not pawns else 1):
+	if deal_in>0.: return
+	var crown=g.phase==2
+	var limit=(4 if hard else 3) if crown else (2 if hard else 1)
+	if count>=limit or (not crown and count): return
+	deal_in=(6.8 if hard else 8.2) if crown else 15.
+	var size=(3 if hard else 2) if crown else (2 if hard else 1)
+	if pawns: size=mini(size,2 if crown and hard else 1)
+	for j in mini(size,limit-count):
 		if deal_index%4==0: pack.shuffle()
 		var id=pack[deal_index%4]
 		deal_index+=1
-		var lane=(deal_index%2)
+		var lane=deal_index%2
 		var end=Vector2(853 if lane else 634,192 if lane else 605)
+		if crown:
+			# Fill a free perch even if just one sentry survived the last deal.
+			for perch in [Vector2(940,185),Vector2(670,598),Vector2(403,196),Vector2(1197,591)]:
+				if not g.mobs.any(func(m):return m.has("card_suit") and m.goal==perch):
+					end=perch
+					lane=int(end.y<400.)
+					break
 		g.spawn_drone(Vector2(end.x,-64 if lane else 877),end,"fan",570.+140.*g.phase,lane,2.48+j*.65)
 		var soldier=g.mobs.back()
 		soldier.card_suit=id
@@ -261,10 +289,9 @@ func tick(g,dt):
 		switch_left=maxf(0.,switch_left-dt)
 		king.p=king.from.lerp(king.goal,1.-smoothstep(0.,2.55,switch_left))
 	elif not g.cd("broken"):
-		if g.phase==1:
-			switch_in-=dt
-			warning=1.-clampf(switch_in/1.25,0.,1.)
-			if switch_in<=0: shift(g)
+		if g.phase==1 and warning:
+			warning+=dt/CHANGE_NOTICE
+			if warning>=1.: shift(g)
 		if not switch_left: advance(g,king,dt*pace,false)
 	for pawn in pawns:
 		pawn.flash=maxf(0.,pawn.flash-dt)

@@ -19,7 +19,98 @@ float turbulence(vec2 p){
 }
 #include "res://deployment.gdshaderinc"
 void fragment(){
-	if(UV.x>=51.9){
+	if(UV.x>=67.9){
+		// Parting doors. The arch of light follows the silver tracery.
+		vec2 uv=UV-vec2(68.,0.);
+		float y=abs(uv.y-.38);
+		float edge=1.19*ink.a-.13-abs(uv.x-.5)*2.+.1*cos(7.*y);
+		float line=exp(-118.*abs(edge))+.24*exp(-22.*abs(edge));
+		vec3 stone=texture(TEXTURE,uv).rgb*ink.rgb;
+		COLOR=vec4(stone+line*vec3(.85,.73,1.),smoothstep(-.028,.001,edge));
+	}else if(UV.x>=65.9){
+		// Furnace jet, aligned to the locked attack line. Taper the tips of
+		// individual tongues without shortening the live center of the jet.
+		vec2 p=UV-vec2(66.,0.);
+		float x=p.x;
+		float y=p.y*2.-1.;
+		float t=clock*6.1;
+		float wave=.054*sin(25.*x-5.4*t)+.021*sin(58.*x-7.*t);
+		y-=wave*(.5+x);
+		float hot=turbulence(vec2(8.*x-t,4.*y+sin(x*15.-t)));
+		float streak=noise(vec2(x*16.-2.4*t,y*11.));
+		float tail=.93+.07*sin(12.*y-t*3.)+.085*streak;
+		float width=.34+.17*smoothstep(.02,.68,x)+.31*(hot-.35);
+		float edge=abs(y)/width+max(0.,x-tail)*6.+.17*streak;
+		float tongue=1.-smoothstep(.89,1.04,edge);
+		float heat=1.-smoothstep(.08,.96,edge-.25*hot);
+		vec3 flame=mix(vec3(1.,.16,.035),vec3(1.,.68,.025),heat);
+		flame=mix(flame,vec3(1.,1.,.76),smoothstep(.54,1.,heat));
+		float sparks=.47*exp(-abs(y)*2.)*streak;
+		float end=1.-smoothstep(.94,1.,x);
+		COLOR=vec4(flame,clamp(tongue+sparks,0.,1.)*end);
+	}else if(UV.x>=63.9){
+		// Silver Castle: diamond panes light up and dissolve independently.
+		vec2 uv=UV-vec2(64.,0.);
+		vec4 sprite=texture(TEXTURE,uv);
+		vec2 grid=uv*vec2(73.,33.);
+		float cell=hash2(floor(vec2(grid.x-grid.y,grid.x+grid.y)));
+		float level=1.18*ink.a-.07-.48*cell-.52*(1.-fract(uv.y*2.));
+		float edge=1.-smoothstep(.02,.15,level);
+		vec3 pigment=mix(sprite.rgb,ink.rgb+.34,edge);
+		COLOR=vec4(pigment,smoothstep(.105,.87,sprite.a)*smoothstep(-.06,.02,level));
+	}else if(UV.x>=61.9){
+		// A shallow water lens. Heights are compressed by the drawing transform.
+		vec2 p=(UV-vec2(62.,0.))*2.-1.;
+		float r=length(p);
+		float theta=atan(p.y,p.x);
+		float ripple=.017*sin(theta*6.+clock*3.)+.011*sin(theta*11.-clock*4.);
+		float d=r+ripple;
+		float lace=turbulence(8.*p+clock*.73);
+		float foam=exp(-49.*abs(d-.81))+.44*exp(-73.*abs(d-.93));
+		float groove=pow(.5+.5*cos(41.*d+3.*theta+lace*6.-clock*6.),5.);
+		float pool=1.-smoothstep(.76,.86,d);
+		vec3 water=mix(vec3(.033,.06,.34),ink.rgb,clamp(.33+groove*.36+lace*.64,0.,1.));
+		COLOR=vec4(water+foam,ink.a*min(1.,pool*(.36+lace*.49)+foam));
+	}else if(UV.x>=59.9){
+		// Nacre, with a cool reflected rim and a pair of moving highlights.
+		vec2 p=(UV-vec2(60.,0.))*2.-1.;
+		float r=length(p);
+		vec3 n=vec3(p,sqrt(max(0.,1.-r*r)));
+		float lum=clamp(dot(n,vec3(-.38,-.53,.75)),0.,1.);
+		vec3 glaze=.5+.5*cos(vec3(0.,2.1,4.2)+n.z*7.+p.y*2.+clock*2.);
+		vec3 pearl=mix(ink.rgb,glaze,.31)*(.62+.72*lum);
+		pearl+=vec3(.3,.27,.21)*pow(lum,3.)+.74*pow(1.-n.z,3.);
+		pearl+=1.1*exp(-56.*dot(p+vec2(.33,.44),p+vec2(.33,.44)));
+		pearl+=.55*exp(-22.*abs(r-.82))*smoothstep(-.1,.8,p.y);
+		COLOR=vec4(pearl,ink.a*(1.-smoothstep(.94,1.,r)));
+	}else if(UV.x>=57.9){
+		// Wipe only the inked silhouette of this pose. Ripples cross
+		// the two atlas rows in local coordinates, independent of scale.
+		vec2 uv=UV-vec2(58.,0.);
+		vec4 sprite=texture(TEXTURE,uv);
+		float y=fract(uv.y*2.);
+		float wave=turbulence(uv*vec2(79.,39.)+vec2(clock*.96,clock*2.1));
+		float level=mix(-.21,1.23,ink.a)-y+.18*(wave-.5)+.04*sin(uv.x*134.+clock*7.);
+		float foam=1.-smoothstep(.01,.105,abs(level));
+		float core=1.-smoothstep(.01,.28,level);
+		vec3 dye=mix(sprite.rgb,ink.rgb,core*.86)+foam*vec3(.76,.94,1.);
+		COLOR=vec4(dye,smoothstep(.105,.87,sprite.a)*smoothstep(-.016,.03,level));
+	}else if(UV.x>=55.9){
+		vec4 sprite=texture(TEXTURE,UV-vec2(56.,0.));
+		sprite.a=smoothstep(.105,.87,sprite.a);
+		COLOR=sprite*ink;
+	}else if(UV.x>=53.9){
+		vec2 p=UV-vec2(54.,0.);
+		float t=clock*.45;
+		float shaft=p.x+p.y*.21;
+		float rays=pow(.5+.5*sin(56.*shaft+1.6*sin(shaft*33.-t)),5.);
+		rays+=pow(.5+.5*sin(117.*shaft+t),7.)*.35;
+		vec2 q=vec2(p.x*21.,p.y*31.);
+		q+=sin(q.yx*1.34-t)+sin(q*1.15+t);
+		float lace=pow(1.-abs(.48*sin(q.x-t)+.5*sin(q.y+t)),11.);
+		float a=.23*rays*pow(1.-p.y,2.)+.14*lace*smoothstep(.4,1.,p.y);
+		COLOR=vec4(ink.rgb,a*ink.a);
+	}else if(UV.x>=51.9){
 		// The beam has a dark spine, twisting braid and two turbulent filaments.
 		vec2 p=UV-vec2(52.,0.);
 		float y=abs(p.y*2.-1.);

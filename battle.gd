@@ -43,6 +43,9 @@ const MAX_EN=1500.
 const DASH_EN_PER_SECOND=600.
 const BARRIER_COST=1200.
 const BARRIER_COOLDOWN=50.
+const WATER_RESERVE=500.
+const WATER_RATE=1.5
+const WATER_COOLDOWN=15.
 const HIT_REGEN=1./6.
 var energy=MAX_EN:
 	set(value): energy=clampf(value,0.,MAX_EN)
@@ -50,7 +53,7 @@ const MARK_DAMAGE=.30
 const MARK_EXTENSION=3.
 const MARK_TIME=12.
 const MARK_COOLDOWN=2.*MARK_TIME
-const CLEAN_TIME=10.
+const CLEAN_TIME=15.
 var clean_time=0.
 var clean_bonus=false
 var wound=0.
@@ -157,14 +160,49 @@ const FIELD_RIGHT=1389.
 var easy_mode=false
 const Rig=preload("res://roze_rig.gd")
 var roze_selected=false
+const ZeroRig=preload("res://zero_rig.gd")
+var zero_selected=false
+var fusion=null
+var other_deck=[]
+var gate_spell=-1
+var gate_pairs=0
+
+func zero_active():
+	return fusion!=null and fusion.active
+
+func set_zero(load_zero):
+	if load_zero==zero_selected: return
+	zero_selected=load_zero
+	if load_zero: roze_selected=false
+	if not other_deck:
+		other_deck=counts.duplicate()
+		var slot=6 if counts[6]>0 else counts.find(counts.max())
+		other_deck[slot]-=1
+		other_deck[13]=1
+	var previous=counts
+	counts=other_deck
+	other_deck=previous
+	kit=Kit.new(counts)
+
+func boost():
+	return 2. if zero_active() else 1.
+
+func clean_stacks():
+	return mini(6,floori((clean_time+.00001)/CLEAN_TIME))
+
+func clean_gain():
+	return .05*clean_stacks()*boost()
+
 # support = equipped rescue option; roze = currently on the field.
 var support=null
 var roze=null
 
 func frame_name(f):
+	if f==0 and zero_active(): return "零露"
 	return Rig.NAMES.get(f,Kit.FORMS[f]) if roze else Kit.FORMS[f]
 
 func frame_tint(f):
+	if f==0 and zero_active(): return Color("9ef1ff")
 	return Color(Rig.HUES.get(f,Kit.TINT[f]) if roze else Kit.TINT[f])
 
 func special_mount():
@@ -182,7 +220,7 @@ func boss_tempo():
 	return .85 if easy_boss() else 1.
 
 func incoming_multiplier(target=null):
-	var bonus=1.15 if clean_bonus else 1.
+	var bonus=1.+clean_gain()
 	if easy_boss() and (target==null or target.get("wing",false) or target.get("role")=="pod"):
 		return 1.2*bonus
 	return bonus
@@ -266,7 +304,8 @@ func begin(use_preview=false):
 	clean_time=0.
 	clean_bonus=false
 	wound=0.
-	support=Rig.new() if roze_selected else null
+	fusion=ZeroRig.new() if zero_selected else null
+	support=Rig.new() if roze_selected and not fusion else null
 	payload=preload("res://ordnance_system.gd").new()
 	roze=null
 	core_seals.clear()
@@ -390,7 +429,7 @@ func build_rect(i):
 func release_frame(): pass
 
 func support_sector():
-	return 5 if roze and kit.form==0 else 0
+	return 5 if fusion or (roze and kit.form==0) else 0
 
 func sector_pos(f):
 	var angle=TAU*(f-1 if f>=1 and f<=4 else 4)/5.
@@ -406,7 +445,7 @@ func _input(event):
 		cursor_at=event.position
 	var key = event.keycode if event is InputEventKey and event.pressed and not event.echo else 0
 	var mouse = event.button_index if event is InputEventMouseButton and event.pressed else 0
-	var p = get_local_mouse_position()
+	var p = event.position if event is InputEventMouse else get_local_mouse_position()
 	if key == KEY_M:
 		audio.muted = not audio.muted
 		return
@@ -435,8 +474,13 @@ func _input(event):
 			if counts.reduce(func(a,b):return a+b)==20:
 				prepare()
 			return
-		if key==KEY_BACKSPACE: counts = Kit.DEFAULT.duplicate()
+		if key==KEY_BACKSPACE:
+			counts = Kit.DEFAULT.duplicate()
+			if zero_selected:
+				counts[6]-=1
+				counts[13]=1
 		for i in Kit.CARDS.size():
+			if i==13 and not zero_selected: continue
 			if build_rect(i).has_point(p):
 				var old_count=counts[i]
 				if mouse==2: counts[i]=maxi(0,counts[i]-1)
@@ -471,7 +515,8 @@ func _input(event):
 			if mouse==1:
 				f=wheel_pick(event.position)
 				if f in [0,5]:
-					if support: request_support(f==5)
+					if fusion: request_zero()
+					elif support: request_support(f==5)
 					else: release_frame()
 					return
 			if f>0: change_form(f)
@@ -494,7 +539,8 @@ func _input(event):
 		cast(HAND_KEYS.find(key))
 	elif key in [KEY_CAPSLOCK,KEY_X]:
 		if roze and roze.dash_attack: return
-		if kit.form==0:
+		if zero_active() and fusion.busy(): return
+		if kit.form==0 and not zero_active():
 			say(frame_name(0)+"每斩发射刀波")
 		else:
 			cancel_trigger()
@@ -624,6 +670,14 @@ func salvage(enhanced):
 	if choices.is_empty(): offer_form()
 	else: menu="recover_card"
 
+func gate_menu():
+	choices=unique_list(kit.grave,13)
+	if kit.used.max()>0 and choices:
+		menu="gate_card"
+	else:
+		close_select()
+		say("双纽闪门  /  已回收 %d 组"%gate_pairs)
+
 func select_item(id,prefer_frame=false):
 	var kind = menu
 	if not choices.has(id): return
@@ -641,6 +695,37 @@ func select_item(id,prefer_frame=false):
 		return
 	close_select()
 	match kind:
+		"zero_search":
+			if not kit.deck.has(id): return
+			kit.deck.erase(id)
+			if not kit.hand.has(-1):
+				# Reserve first so cancelling the slot picker keeps the selected spell.
+				kit.reserve.push_front(id)
+				kit.flags.push_front(false)
+				menu="zero_slot"
+				choices=[0,1,2]
+			else: kit.fill(id)
+		"zero_slot":
+			if kit.ephemeral[id]: kit.exiled.append(kit.hand[id])
+			else:
+				kit.deck.append(kit.hand[id])
+				kit.deck.shuffle()
+			kit.hand[id]=-1
+			kit.fill(kit.reserve.pop_front(),id,kit.flags.pop_front())
+		"gate_card":
+			gate_spell=id
+			for f in range(1,5):
+				if kit.used[f]>0: choices.append(f)
+			if choices: menu="gate_frame"
+		"gate_frame":
+			if kit.used[id]>0 and kit.grave.has(gate_spell):
+				recycle(gate_spell)
+				repair_frame(id)
+				gate_pairs+=1
+				var heal=minf(200.,MAX_HP-hp)
+				hp+=heal
+				fx("heal",pos,Color("68ffeb"),heal,.55)
+			gate_menu()
 		"search":
 			kit.deck.erase(id)
 			kit.fill(id,preferred)
@@ -665,7 +750,7 @@ func select_item(id,prefer_frame=false):
 			offer_form()
 		"recover_form":
 			repair_frame(id)
-			if return_form:
+			if return_form and not kit.sealed:
 				return_form=false
 				kit.lock[id]=0
 				kit.swap_cd=0
@@ -714,13 +799,56 @@ func request_support(zeke=false,automatic=false):
 	audio.cue("chain" if zeke else "switch")
 	say("泽克  /  LINK −1" if zeke else ("露世支援  /  生命全满  ·  LINK +1" if first else "露世支援  /  LINK +1"))
 
+func request_zero():
+	if not fusion or hp<=0 or cd("stun"): return
+	if zero_active():
+		close_select()
+		return
+	if kit.swap_cd>0:
+		say("换装冷却  %.1f s"%kit.swap_cd)
+		return
+	if kit.form==3: payload.leave_water(self)
+	close_select()
+	queued_cut.clear()
+	pending_attack.clear()
+	hold_time=-1.
+	chain=""
+	guarding=false
+	lunge=0.
+	ignition=0.
+	summary.swaps+=1
+	if kit.form: timers.relay=4.
+	kit.equip_support(0)
+	kit.seal()
+	fusion.active=true
+	reset_weapon()
+	for id in ["attack","kick","volley","swing","skill","tether","winch","chain"]: timers[id]=0.
+	timers.swap_fx=.5
+	timers.inv=maxf(.65,cd("inv"))
+	if next_swap:
+		timers.power=9. if next_swap==2 else 5.
+		timers.amp=timers.power if next_swap==2 else 0.
+		next_swap=0
+	if show_intros and not shown.has(5):
+		cutin_left=INTRO_LENGTH
+		shown[5]=true
+		audio.play_intro(5)
+	else: audio.cue("equip")
+	choices=unique_list(kit.deck)
+	if choices: menu="zero_search"
+	say("零露  /  连刀可解除机甲封锁",2.8)
+
 func change_form(f, immediate=false):
+	if kit.sealed or (fusion and fusion.busy()):
+		say("使用连刀解除封锁" if kit.sealed else "攻击中")
+		return
 	if f<=0 or f>=5 or kit.stock[f]==0 or (not roze and kit.form==f):
 		if f>0 and f<5: say(Kit.FORMS[f]+"  /  "+kit.blocked(f))
 		return
 	if not immediate and kit.blocked(f)!="":
 		say(Kit.FORMS[f]+"  /  "+kit.blocked(f))
 		return
+	if fusion: fusion.leave()
 	var old=0 if roze else kit.form
 	if old==3: payload.leave_water(self)
 	if roze:
@@ -786,6 +914,7 @@ func close_combat():
 	return kit.form==0 or (melee and kit.form!=1)
 
 func mode_title():
+	if zero_active(): return "B  雷光重刃" if melee else "A  流晶连斩"
 	if not kit.form: return frame_name(0)+"  /  剑术"
 	if roze and kit.form==2: return "B  穿身连斩" if melee else "A  突进齐射"
 	return (["","B  速射激光","B  爆炎十字","B  水刃回旋","B  重装拳"][kit.form] if melee else ["","A  分裂导弹","A  火焰喷射","A  水流炮","A  飞拳散射"][kit.form])
@@ -865,6 +994,9 @@ func facilities(dt):
 		base_choice()
 
 func cast(i):
+	if i==3 and zero_active():
+		fusion.mount(self)
+		return
 	if roze and i in roze.sealed:
 		say("魔法槽封锁  /  离开泽克后恢复")
 		return
@@ -890,7 +1022,10 @@ func cast(i):
 	if id==0 and unique_list(kit.deck,0).is_empty(): say("没有可检索的魔法"); return
 	if id==6 and unique_list(kit.grave,6).is_empty() and kit.used.max()==0: say("暂无可回收资源"); return
 	if id==7 and shield>0: say("无人机正在护航"); return
-	if id>=10 and cd(["base","work","field"][id-10])>0: say("设施运转中"); return
+	if id==13 and (not fusion or not kit.used.max() or not unique_list(kit.grave,13)):
+		say("双纽闪门需要已使用的机甲和墓地中的魔法")
+		return
+	if id>=10 and id<=12 and cd(["base","work","field"][id-10])>0: say("设施运转中"); return
 	energy-=cost
 	if fixed:
 		summary.mounts+=1
@@ -917,7 +1052,7 @@ func cast(i):
 	elif id==5: audio.cue("latch")
 	else: audio.cue("scan" if id==0 else "spell")
 	if id not in [2,3,4,5]:
-		fx("sigil",pos,Color(["46eaff","d4ff92","ff6926","27bcff","8dff55","ffcf47","ffae45","c9ff70","67ffec","ffc033","ffba32","5affcf","638cff"][id]),114,0.55)
+		fx("sigil",pos,Color(["46eaff","d4ff92","ff6926","27bcff","8dff55","ffcf47","ffae45","c9ff70","67ffec","ffc033","ffba32","5affcf","638cff","91faff"][id]),114,0.55)
 	say(("强化  /  " if enhanced else "启动  /  ")+Kit.CARDS[id])
 	match id:
 		0:
@@ -926,7 +1061,7 @@ func cast(i):
 			choices=unique_list(kit.deck,0)
 			menu="search"
 		1:
-			kit.unlock()
+			kit.unlock(true)
 			next_swap=2 if enhanced else 1
 		2:
 			timers.blaze=5.0
@@ -947,8 +1082,8 @@ func cast(i):
 		6: salvage(enhanced)
 		7: shield=2 if enhanced else 1
 		8:
-			timers.eagle=2.2
-			timers.reflect=2.2 if enhanced else 0.0
+			timers.eagle=2.2*boost()
+			timers.reflect=timers.eagle if enhanced else 0.0
 		9: ranged_shot("shark",pos,aim()*1580,1150,enhanced)
 		10:
 			timers.base=10
@@ -959,6 +1094,9 @@ func cast(i):
 			work_count=0
 		12: timers.field=15
 	spell_chain()
+	if id==13:
+		gate_pairs=0
+		gate_menu()
 
 func jam(enhanced):
 	var duration=1.25 if enhanced else .8
@@ -1050,6 +1188,7 @@ func active_marks(target):
 const NO_MARK_BONUS=Vector3(1.,1.,0.)
 
 func signature(f):
+	if zero_active() and not f: return 7
 	if roze and f in [0,2]: return 5 if f==0 else 6
 	return f
 
@@ -1070,15 +1209,18 @@ func mark_hit(target,at,f):
 			fx("resonance",at,frame_tint(f),49,.26)
 			effects.back().forms=marks.keys()
 			timers.resound=.16
-	return Vector3(1.+MARK_DAMAGE*count,1.,0.)
+	return Vector3(1.+MARK_DAMAGE*count*boost(),1.,0.)
 
-func hit_unit(m,amount,f=-1):
+func hit_unit(m,amount,f=-1,limit=INF):
 	if m.hp<=0 or m.ally>0 or amount<=0: return
 	var bonus=mark_hit(m,m.p,kit.form if f<0 else f)
-	m.hp-=amount*bonus.x*incoming_multiplier(m)+bonus.z
+	if zero_active():
+		if cd("power"): amount*=1.+(.55 if cd("amp") else .3)*boost()
+		if cd("relay"): amount*=1.+.2*boost()
+	m.hp-=minf(limit,amount*bonus.x*incoming_multiplier(m)+bonus.z)
 
 func regenerate(dt):
-	energy+=25.*dt
+	energy+=25.*dt*(1.+clean_gain())
 
 func weapon_step(dt):
 	for burn in burns.duplicate():
@@ -1227,7 +1369,7 @@ func shoot(axis,power,heavy,charged):
 
 func attack(heavy,charged):
 	if ignition>0 or cd("attack")>0 or cd("stun")>0 or guarding or menu!="" or screen!="fight": return
-	if spraying: return
+	if spraying or (zero_active() and fusion.busy()): return
 	if cd("chain")==0: chain=""
 	if not roze and not melee and kit.form==2 and heavy: return
 	if roze and roze.dash_attack: return
@@ -1260,6 +1402,10 @@ func attack(heavy,charged):
 	if roze:
 		if kit.form==2: power*=roze.boost()
 		roze.assist(self,axis)
+	if zero_active():
+		fusion.attack(self,axis,heavy,charged,instant,1.+(power-1.)*boost())
+		if finish: chain=""
+		return
 	var dmg = 0.0
 	if close:
 		var spin = chain=="LRL"
@@ -1409,6 +1555,9 @@ func laser_charging():
 func charging():
 	return laser_charging() or cd("pulse")>0 or cd("rush_warn")>0
 
+func resistance_factor(_source):
+	return 1.
+
 func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shooter=-1):
 	if boss_hp<=0: return
 	if arena==Arena.SWARM:
@@ -1421,15 +1570,15 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	var blade=source=="melee"
 	var scale=1.0
 	if source in ["gun","melee"]:
-		if cd("ember")>0: dmg+=27
+		if cd("ember")>0: dmg+=27*boost()
 		if cd("grip")>0:
 			timers.grip=0
-			poise+=140
+			poise+=140*boost()
 			timers.snare=1.0
-	if cd("power")>0: scale*=1.55 if cd("amp")>0 else 1.3
+	if cd("power")>0: scale*=1.+(.55 if cd("amp")>0 else .3)*boost()
 	if cd("relay")>0:
-		scale*=1.2
-		poise*=1.4
+		scale*=1.+.2*boost()
+		poise*=1.+.4*boost()
 	if cd("broken")>0:
 		scale*=2.0 if blade else 1.3
 	else:
@@ -1455,7 +1604,11 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	if source=="burn": source="melee"
 	poise*=bonus.y
 	var fire_bonus=55. if blade else 55.*DIRECT_FIRE
-	var dealt=minf(vulnerable_hp(),(dmg*scale+(fire_bonus if fire_hit else 0))*bonus.x*incoming_multiplier()+bonus.z)
+	var amount=(dmg*scale+(fire_bonus if fire_hit else 0))*bonus.x*incoming_multiplier()+bonus.z
+	var dealt=minf(vulnerable_hp(),amount*resistance_factor(source))
+	if source=="cross":
+		dealt=minf(dealt,ZeroRig.CROSS_LIMIT)
+		source="spell"
 	boss_hp-=dealt
 	if not cd("damage_window"): burst_damage=0
 	burst_damage+=dealt
@@ -1554,23 +1707,24 @@ func enemy_damage(base,emitter=null):
 func hurt(dmg,blockable=true,push=220,emitter=null):
 	if hp<=0 or cd("hurt")>0: return
 	dmg=enemy_damage(dmg,emitter)
-	if roze and kit.form==2:
+	if zero_active() or (roze and kit.form==2):
 		dmg=maxf(0.,dmg+50.)
 	if cd("eagle")>0:
 		if cd("reflect")>0 and cd("bounce")==0:
-			strike(dmg*2.0,52,true)
+			strike(dmg*2.0*boost(),52,true)
 			timers.bounce=0.15
 		return
 	if cd("inv")>0:
 		if cd("dash")>0 and cd("evaded")==0:
-			energy+=25
+			energy+=25*boost()
 			timers.evaded=0.4
 			timers.slip=PERFECT_SLIP
 			fx("surge",pos,Color("5cffe4"),153,0.36)
 			gain_supply(5)
 		return
 	if cd("shell")>0:
-		timers.shell=0
+		if zero_active() and not cd("shell_echo"): timers.shell_echo=cd("shell")
+		else: timers.shell=0
 		timers.inv=0.37
 		fx("nova",pos,Color("6fcfff"),116,0.31)
 		return
@@ -1582,13 +1736,13 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			timers.perfect_guard=COUNTER_TIME
 			timers.attack=minf(cd("attack"),0.08)
 			if cd("link")>0: timers.link=minf(4.0,cd("link")+1.0)
-			var counter_at=closest_enemy(pos) if core_seals else boss
+			var counter_at=closest_enemy(pos) if core_seals or (arena==Arena.ACE and not boss_targetable()) else boss
 			if counter_at!=null:
 				ranged_shot("return",pos,pos.direction_to(counter_at)*1400,840 if kit.form==3 else 510)
 			timers.inv=0.28
 			hitstop=0.05
 			audio.cue("parry")
-			var restored=minf(MAX_EN-energy,dmg*.25)
+			var restored=minf(MAX_EN-energy,dmg*.25*boost())
 			energy+=restored
 			say("精准弹反  +%d EN"%restored,0.8)
 			block_damage(dmg)
@@ -1605,7 +1759,10 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			strike(510,160,true)
 			for m in mobs: hit_unit(m,325)
 			fx("burst",pos,Color.GOLD,1400,0.5)
-		shield=0
+		if zero_active() and not cd("drone_echo"): timers.drone_echo=INF
+		else:
+			shield=0
+			timers.drone_echo=0.
 		timers.inv=0.6
 		return
 	lose_health(dmg,false)
@@ -1627,11 +1784,18 @@ func block_damage(dmg):
 
 func damage_feedback(amount):
 	if amount<=0: return
+	if zero_active(): fusion.cooldown+=5.
 	wound=amount
 	timers.impact_red=.52
 	if clean_bonus: timers.clean_lost=1.
 	clean_time=0.
 	clean_bonus=false
+
+func water_guard(absorbed):
+	if absorbed<=0: return
+	energy=maxf(WATER_RESERVE,energy-absorbed*WATER_RATE)
+	timers.water_guard=WATER_COOLDOWN
+	fx("nova",pos,Color("58dcff"),93,.25)
 
 func lose_health(dmg,blocked):
 	last_loss=0.
@@ -1639,9 +1803,11 @@ func lose_health(dmg,blocked):
 		dmg=roze.absorb(self,dmg)
 		if dmg<=0: return
 	# Determine lethality after Shizuku's passive, before charging either energy cost.
-	var absorbed=minf(dmg,maxf(0.,energy-500.)) if kit.form==3 and melee else 0.
+	var absorbed=0.
+	if kit.form==3 and melee and not cd("water_guard"):
+		absorbed=minf(dmg,maxf(0.,energy-WATER_RESERVE)/WATER_RATE)
 	if support and not support.called and dmg-absorbed>=hp and hp>0:
-		if absorbed>0: energy-=absorbed
+		water_guard(absorbed)
 		damage_feedback(hp)
 		request_support(false,true)
 		return
@@ -1660,16 +1826,15 @@ func lose_health(dmg,blocked):
 	if kit.form!=3:
 		energy-=dmg
 	elif absorbed>0:
-		energy-=absorbed
+		water_guard(absorbed)
 		dmg-=absorbed
-		fx("nova",pos,Color("58dcff"),93,.25)
 	last_loss=minf(hp,dmg)
 	damage_feedback(last_loss)
 	hp=maxf(0,hp-dmg)
 	timers.loss=.56
 	if not blocked:
 		hit_effects()
-	if hp<=0 and not support and kit.form and not revived:
+	if hp<=0 and not support and not fusion and kit.form and not revived:
 		emergency_eject()
 
 func hit_effects():
@@ -1715,6 +1880,7 @@ func _process(delta):
 	if hitstop>0:
 		hitstop-=dt
 		return
+	if menu in ["zero_search","zero_slot","gate_card","gate_frame"]: return
 	if menu!="": dt*=0.075
 	if ignition>0: dt*=0.39
 	simulate(dt)
@@ -1722,8 +1888,8 @@ func _process(delta):
 func simulate(dt):
 	t+=dt
 	if clean_flight():
-		clean_time+=dt
-		clean_bonus=clean_time>=CLEAN_TIME
+		clean_time=minf(CLEAN_TIME*6.,clean_time+dt)
+		clean_bonus=clean_stacks()>0
 	shake=maxf(0,shake-32*dt)
 	if menu!="search":
 		var before_draw=kit.deck.size()
@@ -1777,7 +1943,8 @@ func simulate(dt):
 		if request.follow_up and can_finish(): queue_attack(true,false)
 	elif menu=="" and repeat_heavy: attack(true,false)
 	elif menu=="" and not spraying and bindings.held(-1) and hold_time<0: attack(false,false)
-	encounter(dt,rushing,firing,pulsing,returning_fire)
+	if fusion: fusion.tick(self,dt)
+	encounter(dt*(ZeroRig.TIME_SCALE if fusion and fusion.ultimate>0 else 1.),rushing,firing,pulsing,returning_fire)
 	for i in range(jam_fields.size()-1,-1,-1):
 		jam_fields[i].life-=dt
 		if jam_fields[i].life<=0: jam_fields.remove_at(i)
@@ -2017,8 +2184,9 @@ func release_wind(s):
 		child.fan=true
 	fx("burst",s.p,Color("5bffcb"),74,.21)
 
-func update_shots(dt):
+func update_shots(world_dt):
 	for s in shots.duplicate():
+		var dt=world_dt/ZeroRig.TIME_SCALE if not s.hostile and fusion and fusion.ultimate>0 else world_dt
 		if s.age>6: continue
 		s.age+=dt
 		var kind=s.kind

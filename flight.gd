@@ -15,6 +15,8 @@ const SPELL_ART=[
 	preload("res://art/scissors.png"), preload("res://art/drones.png"),
 	preload("res://art/boost.png"), preload("res://art/shark.png")]
 
+const ZERO_FACE=[preload("res://art/zero_badge.png"),Rect2(441,68,286,286)]
+const ZERO_GATE=preload("res://art/zero_gate.png")
 const FACILITIES=preload("res://art/facilities.png")
 
 func _ready():
@@ -24,7 +26,8 @@ func _ready():
 	heading.font_weight=750
 	get_window().files_dropped.connect(drop_art)
 	for id in Kit.CARDS.size():
-		if id<10: artwork[id]=SPELL_ART[id]
+		if id==13: artwork[id]=ZERO_GATE
+		elif id<10: artwork[id]=SPELL_ART[id]
 		else:
 			var tile=AtlasTexture.new()
 			tile.atlas=FACILITIES
@@ -100,6 +103,7 @@ const ROZE_PORTRAIT=preload("res://art/story/together.png")
 const ROZE_FACE=Rect2(723,415,222,222)
 
 func face_data(f):
+	if f==0 and zero_active(): return ZERO_FACE
 	if roze and f==2: return [ZEKE_ART,Rect2(488,12,280,280)]
 	if roze: return [ROZE_PORTRAIT,ROZE_FACE]
 	return [FORMS_ART[f],FACES[f]]
@@ -228,7 +232,7 @@ func home_step(delta):
 		if cutin_left==0: preview_form=0
 
 func badge(f,at,r,c,alternate=false):
-	var data=[ROZE_PORTRAIT,ROZE_FACE] if alternate else face_data(f)
+	var data=ZERO_FACE if zero_selected and f==0 else ([ROZE_PORTRAIT,ROZE_FACE] if alternate else face_data(f))
 	var pts=PackedVector2Array()
 	var uv=PackedVector2Array()
 	for i in 6:
@@ -292,14 +296,15 @@ func title_screen():
 	var hot=AVATAR.has_point(p)
 	var pink=Color("ff78bb")
 	badge(0,Vector2(78,61),44,LIME if hot else (pink if roze_selected else ICE),roze_selected)
-	if roze_available():
+	if hot or roze_available() or zero_selected:
 		disc(Vector2(111,82),13,PANEL)
 		ring(Vector2(111,82),12,pink if roze_selected else ICE,1.6)
 		for d in [-1,1]:
 			ln(104,82-d*3,118,82-d*3,WHITE,1.5)
 			ln(111+d*7,82-d*3,111+d*3,82-d*6,WHITE,1.5)
-	var hint=("换为紧急脱离" if roze_selected else "换为露世支援") if roze_available() else "主线击败泽克解锁"
-	label(143,51,hint if hot else ("支援  /  露世" if roze_selected else "支援  /  紧急脱离"),18,LIME if hot else (pink if roze_selected else WHITE))
+	var hint="换为紧急脱离" if zero_selected else ("换为露世支援" if roze_available() and not roze_selected else "换为零露支援")
+	var who="零露" if zero_selected else ("露世" if roze_selected else "紧急脱离")
+	label(143,51,hint if hot else "支援  /  "+who,18,LIME if hot else (pink if roze_selected else WHITE))
 	label(143,84,"卡组整备   /   B",16,LIME if PROFILE.has_point(p) else ICE)
 	headline(364,69,"%02d / 12"%checkpoint,23,LIME)
 	bar(363,78,95,4,checkpoint/12.,LIME)
@@ -495,6 +500,7 @@ func _draw():
 
 const DEPLOY_RIG=preload("res://art/deploy/rig.png")
 const CUTS={
+	5:[preload("res://art/deploy/zero1.webp"),preload("res://art/deploy/zero2.webp"),preload("res://art/deploy/zero3.webp")],
 	2:[preload("res://art/deploy/kagari1.webp"),preload("res://art/deploy/kagari2.webp"),preload("res://art/deploy/kagari3.webp")],
 	3:[preload("res://art/deploy/shizuku1.webp"),preload("res://art/deploy/shizuku2.webp"),preload("res://art/deploy/shizuku3.webp")]
 }
@@ -507,6 +513,9 @@ func backdrop(texture,mode_id,tint):
 func deploy_intro():
 	var f=preview_form if screen=="ready" else kit.form
 	var c=frame_tint(f)
+	if screen=="fight" and zero_active():
+		f=5
+		c=Color("ffe596")
 	var elapsed_intro=INTRO_LENGTH-cutin_left
 	var a=elapsed_intro/INTRO_LENGTH
 	var alpha=smoothstep(0,.07,a)*(1-smoothstep(.86,1,a))
@@ -539,9 +548,9 @@ func deploy_intro():
 	var width=635*open
 	ln(720-width,688,720+width,688,Color(c,open),4)
 	plasma(4,Vector2(132+1176*smoothstep(.06,.61,a),687),472,63,Color(c,open))
-	mid(720,616,"L I N K   /   0%d"%f,17,Color(c,open),580)
-	mid(720,670,frame_name(f),40,Color(WHITE,open),560)
-	mid(720,731,Kit.TRAIT[f]+"       4    "+Kit.CARDS[kit.mounts[f]],19,Color(ICE,open),870)
+	mid(720,616,"L I N K   /   0 2" if f==5 else "L I N K   /   0%d"%f,17,Color(c,open),580)
+	mid(720,670,"闪刀姬 ＝ 零露" if f==5 else frame_name(f),40,Color(WHITE,open),560)
+	mid(720,731,"流晶连斩  ·  雷光重刃       "+key_text(KEY_4)+"    交闪零式" if f==5 else Kit.TRAIT[f]+"       4    "+Kit.CARDS[kit.mounts[f]],19,Color(ICE,open),870)
 	mid(720,781,"单击跳过" if screen=="ready" else "单击跳过      V   关闭特写",14,Color(DIM,open),520)
 	reset_view()
 
@@ -1046,11 +1055,15 @@ func status_icons():
 			mid(at.x+11,at.y+13,icons[i][2],11,WHITE,14)
 
 var compact_hud=false
+
+func status_obstructed(region):
+	return region.has_point(pos) or (arena!=Arena.SWARM and region.has_point(boss))
+
 func hud():
 	var tint=frame_tint(kit.form)
 	var padding=62. if compact_hud else 0.
 	var region=Rect2(0,0,514+padding,243+padding)
-	compact_hud=screen=="fight" and (region.has_point(pos) or (arena!=Arena.SWARM and region.has_point(boss)))
+	compact_hud=screen=="fight" and status_obstructed(region)
 	draw_set_transform(-position,0.,Vector2.ONE*.86)
 	if compact_hud:
 		# Keep the gauges anchored. Only translucent strips remain inside the flight path.
@@ -1059,7 +1072,7 @@ func hud():
 		bar(39,48,285,6,energy/MAX_EN,Color(ICE,.7))
 		mid(360,50,ceili(hp),16,WHITE)
 		for i in 4:
-			var left=kit.slots[i] if i<3 else (roze.mounts[kit.form] if special_mount() else kit.mount_cd[kit.form])
+			var left=kit.slots[i] if i<3 else (fusion.cooldown if zero_active() else (roze.mounts[kit.form] if special_mount() else kit.mount_cd[kit.form]))
 			var c=Color(ICE if left else MINT,.52)
 			box(32+91*i,72,84,3,c)
 			mid(74+91*i,95,key_text(HAND_KEYS[i])+("  %.1f"%left if left>0 and left<100 else ""),14,Color(WHITE,.68),88)
@@ -1071,10 +1084,17 @@ func full_status(tint):
 	panel(24,23,510,84,PANEL,tint)
 	portrait(kit.form,Vector2(71,65),35)
 	label(119,48,frame_name(kit.form),20,tint)
-	label(215,47,mode_title() if kit.form else "红色刀波",15,WHITE)
+	label(215,47,mode_title() if kit.form or zero_active() else "红色刀波",15,WHITE)
 	var barrier_time=cd("barrier_cd")
 	var barrier_ready=not barrier_time and energy>=BARRIER_COST
-	if roze:
+	if zero_active():
+		label(350,47,"易伤 +50",14,RED)
+		var status="宝石 %.1f"%fusion.gem_wait if fusion.gem_wait>.01 else "宝石就绪"
+		if melee: status="雷爆 %.1f"%fusion.shock if fusion.shock else "雷爆就绪"
+		label(427,47,status,13,MINT,100)
+	elif fusion:
+		label(367,47,key_text(KEY_5)+"  零露支援",14,MINT)
+	elif roze:
 		label(354,47,("易伤+50" if kit.form==2 else "LINK ×%d"%roze.links),14,RED if kit.form==2 else GOLD)
 		var status=key_text(KEY_5)+"  泽克"
 		if kit.form==2:
@@ -1094,7 +1114,11 @@ func full_status(tint):
 	label(120,94,"EN",14)
 	bar(154,59,290,13,hp/MAX_HP,MINT)
 	bar(154,83,290,9,energy/MAX_EN,Color("46baff"))
-	if kit.form==3 and melee: box(250,81,2,13,GOLD)
+	if kit.form==3 and melee:
+		var guard_time_left=cd("water_guard")
+		var ready=not guard_time_left and energy>WATER_RESERVE
+		box(154+290*WATER_RESERVE/MAX_EN,81,2,13,GOLD if ready else DIM)
+		label(304,47,"护体 %ds"%ceili(guard_time_left) if guard_time_left else ("护体就绪" if ready else "护体待充"),12,MINT if ready else DIM,53)
 	if not roze and not barrier_time and (not support or support.called): box(154+290*BARRIER_COST/MAX_EN,81,2,13,MINT)
 	mid(483,72,ceili(hp),16)
 	mid(483,94,int(energy),15,ICE)
@@ -1111,6 +1135,11 @@ func full_status(tint):
 		mid(x+72,141,key_text(HAND_KEYS[i]),16,accent,52)
 		if roze and i in roze.sealed:
 			mid(x+49,175,"封锁",16,RED)
+			continue
+		if fixed and zero_active():
+			portrait(0,Vector2(x+28,142),21)
+			mid(x+72,159,"0 EN",12,GOLD)
+			mid(x+49,184,"%.1f s"%fusion.cooldown if fusion.cooldown else "交闪零式",15,WHITE if fusion.cooldown else MINT)
 			continue
 		if fixed and special_mount():
 			cooldown=roze.mounts[kit.form]
@@ -1131,6 +1160,14 @@ func full_status(tint):
 			mid(x+49,184,"%.1f s"%cooldown,17,DIM)
 		else:
 			mid(x+49,184,Kit.CARDS[card] if card>=0 else ("机载" if fixed else "空槽"),15 if card>=0 else 14,WHITE if card>=0 else DIM)
+	if zero_active():
+		panel(111,196,423,29,PANEL,tint)
+		for j in 2:
+			var x=122+j*209
+			var count=fusion.force_layers if j else fusion.tempo
+			var c=Color("ff98aa") if j else MINT
+			label(x,216,("伤害" if j else "攻速")+"  %d/6"%count,14,c)
+			for k in 6: box(x+75+k*19,207,16,7,c if k<count else Color("364d60"))
 	if screen=="fight": status_icons()
 
 func combat_details(tint):
@@ -1139,9 +1176,9 @@ func combat_details(tint):
 	label(1305,53,key_text(KEY_TAB)+"  暂停",15,DIM)
 	if screen=="fight":
 		if clean_flight():
-			var msg="无伤  +15%" if clean_bonus else ("无伤中断" if cd("clean_lost") else "无伤  %d / 10"%int(clean_time))
+			var msg="无伤中断" if cd("clean_lost") else ("无伤  +%d%%"%roundi(100.*clean_gain()) if clean_bonus else "无伤  %d / 15"%int(clean_time))
 			mid(880,53,msg,16,GOLD if clean_bonus else (RED if cd("clean_lost") else ICE),164)
-			box(830,60,100*minf(clean_time/CLEAN_TIME,1.),2,GOLD if clean_bonus else MINT)
+			box(830,60,100*(1. if clean_stacks()==6 else fmod(clean_time,CLEAN_TIME)/CLEAN_TIME),2,GOLD if clean_bonus else MINT)
 		if cd("impact_red"):
 			var k=cd("impact_red")/.52
 			var tint_hit=Color("ff384e")
@@ -1171,7 +1208,7 @@ func combat_details(tint):
 			box(tag.x-39,tag.y+9,78.*cd("surge")*.5,2,MINT)
 		if ignition and kit.form==2: tag.y+=28. if pos.y<620 else -28.
 		panel(tag.x-42,tag.y-12,84,21,Color("0a192cce"))
-		var weapon=("B 模式" if melee else "A 模式") if kit.form else "剑术"
+		var weapon=("B 模式" if melee else "A 模式") if kit.form or zero_active() else "剑术"
 		if guarding: weapon="全挡" if guard_factor()>=1 else "减伤%d%%"%roundi(guard_factor()*100)
 		mid(tag.x,tag.y+4,"硬直" if cd("stun") else (weapon if guarding else weapon+("  ◆" if not cd("dash_cd") else "  ◇")),13,tint)
 	front_hud()
@@ -1279,6 +1316,12 @@ func select_ui():
 				title=key_text(MODES[f-1])+"  "+Kit.FORMS[f]+"  ×%d"%kit.stock[f]
 				skill=ROUTES[kit.form][f] if kit.form and f!=kit.form and not roze else Kit.TRAIT[f]
 				if not state: state=Kit.CARDS[kit.mounts[f]]
+			elif f==5 and fusion:
+				title=key_text(KEY_5)+"  零露"
+				skill="增益 ×2  ·  易伤 +50"
+				state="已装备" if zero_active() else "机甲封锁  ·  连刀解除"
+				data=ZERO_FACE
+				c=Color("a5f5ff")
 			elif f==5:
 				title=key_text(KEY_5)+"  泽克"
 				skill="消耗 1 LINK"
@@ -1303,11 +1346,16 @@ func select_ui():
 			mid(v.x,v.y+43,state,16,WHITE if hover==f else DIM,210)
 		mid(720,766,"点击头像换装    ·    右键取消",16,ICE)
 		return
-	var recover=menu=="recover_form"
-	var title={"search":"交闪   /   检索魔法","recover_card":"回收魔法","recover_form":"回收机甲","base":"大力神基地  /  回收魔法"}[menu]
+	var recover=menu in ["recover_form","gate_frame"]
+	var title={"gate_card":"双纽闪门   /   选择回收魔法","gate_frame":"双纽闪门   /   选择配对机甲","zero_search":"零露   /   选择登场魔法","zero_slot":"零露   /   选择要替换的手牌","search":"交闪   /   检索魔法","recover_card":"回收魔法","recover_form":"回收机甲","base":"大力神基地  /  回收魔法"}[menu]
 	var subtitle="剩余 %d 次   ·   立即填槽，满槽时预留"%searches
 	if menu=="base": subtitle="还可回收 %d 张，洗回牌库"%selects
 	if recover: subtitle="回收并解除换装冷却" if return_form else "恢复一次可用次数，原有冷却保留"
+	if menu=="zero_search": subtitle="从牌库选择一张魔法立即入手。使用连刀可以解除机甲封锁。"
+	if menu=="zero_slot": subtitle="换入"+Kit.CARDS[kit.reserve.front()]+"，原手牌洗回牌库。右键可改为预留。"
+	if menu in ["gate_card","gate_frame"]:
+		subtitle="已回收 %d 组   /   每组恢复 200 HP   ·   右键结束"%gate_pairs
+		if recover: subtitle=Kit.CARDS[gate_spell]+"   +   机甲    /    "+subtitle
 	if menu=="recover_card": subtitle="所选魔法直接入槽，机甲将普通回收" if return_form else "选择一张魔法洗回牌库"
 	panel(206,127,1027,559,PANEL,MINT)
 	mid(720,182,title,30,MINT)
@@ -1321,7 +1369,13 @@ func select_ui():
 		var y=r.position.y
 		var c=Color(Kit.TINT[id]) if recover else MINT
 		panel(x,y,r.size.x,r.size.y,Color("225074") if hover else NAVY,c)
-		var n=kit.used[id] if recover else (kit.deck.count(id) if menu=="search" else kit.grave.count(id))
+		if menu=="zero_slot":
+			var card=kit.hand[id]
+			paint_art(card,Vector2(x+38,y+37),58)
+			mid(x+148,y+45,key_text(HAND_KEYS[id])+"  "+Kit.CARDS[card],17,WHITE,159)
+			if hover: tip=Kit.DESC[card]
+			continue
+		var n=kit.used[id] if recover else (kit.deck.count(id) if menu in ["search","zero_search"] else kit.grave.count(id))
 		if recover: portrait(id,Vector2(x+38,y+37),28,true)
 		else: paint_art(id,Vector2(x+38,y+37),58)
 		mid(x+148,y+45,("%s  ×%d"%[Kit.FORMS[id] if recover else Kit.CARDS[id],n]),17,c if hover else WHITE,159)
@@ -1341,12 +1395,16 @@ func builder():
 		var r=build_rect(i)
 		var x=r.position.x
 		var y=r.position.y
+		if i==13 and not zero_selected:
+			panel(x,y,580,65,NAVY,DIM)
+			label(x+22,y+39,"双纽闪门    /    选择零露支援后可以携带",17,DIM)
+			continue
 		var hover=r.has_point(get_local_mouse_position())
 		if hover and artwork.has(i): preview=i
 		panel(x,y,580,65,Color("214564") if hover else NAVY,MINT if counts[i] else DIM)
 		paint_art(i,Vector2(x+38,y+32),56)
 		label(x+78,y+25,Kit.CARDS[i],20,MINT)
-		label(x+267,y+25,"回收设施" if i>=10 else "手牌",14,ICE)
+		label(x+267,y+25,"闪刀亚式 - 双纽闪门" if i==13 else ("回收设施" if i>=10 else "手牌"),14,ICE)
 		label(x+503,y+25,"× %d"%counts[i],20,GOLD)
 		label(x+78,y+52,Kit.DESC[i],14,WHITE)
 	label(138,697,"手牌消耗 150 EN，机载消耗 450 EN。拖入插图可替换卡图，悬停预览。",17,DIM)
@@ -1376,6 +1434,12 @@ func guide():
 		[key_text(KEY_Q)+" 换装",key_text(KEY_0)+(" 露世   /   "+key_text(KEY_5)+" 泽克" if support else " 解甲拔刀")],
 		["%s  %s  %s / %s"%[key_text(KEY_1),key_text(KEY_2),key_text(KEY_3),key_text(KEY_4)],"手牌 −150 EN / 机载 −450 EN"],
 	]
+	if fusion: rows[6][1]=key_text(KEY_5)+" 零露   /   使用连刀解除封锁"
+	if zero_active():
+		rows[2][1]="格挡后下一击 +80%，精准 +130%"
+		rows[4][1]="长按连斩 / 蓄力雷爆，冷却 10 秒" if melee else "刀波与追踪晶石 / 蓄力连斩"
+		rows[5]=["轻轻重","瞬发蓄力斩，刀波最多分裂三次"]
+		rows[7][1]="手牌 −150 EN / 交闪零式不耗能"
 	if special_mount():
 		rows[7][1]="手牌 −150 EN / 机载不耗能" if not kit.form else "手牌 −150 EN / 歼星炮命中耗尽 EN"
 		if kit.form==0:
@@ -1395,6 +1459,11 @@ func guide():
 		if roze and i in roze.sealed:
 			label(786,y,"%d    已封锁，换装解除"%(i+1),18,RED)
 			continue
+		if i==3 and zero_active():
+			portrait(0,Vector2(741,y+9),28)
+			label(786,y,key_text(KEY_4)+"    交闪零式    /    50 s",18,GOLD)
+			label(786,y+34,"虚化合斩并清除敌弹。每次受伤延长 5 秒。",15)
+			continue
 		if i==3 and special_mount():
 			portrait(kit.form,Vector2(741,y+9),28)
 			label(786,y,key_text(KEY_4)+"    "+Rig.MOUNTS[kit.form]+("   50 s" if kit.form==0 else "   装备后 15 s  /  冷却 45 s"),19,GOLD)
@@ -1403,24 +1472,25 @@ func guide():
 		if id>=0: paint_art(id,Vector2(741,y+9),57)
 		label(786,y,key_text(HAND_KEYS[i])+"    "+(Kit.CARDS[id] if id>=0 else "空槽"),19,GOLD)
 		if id>=0: label(786,y+34,Kit.DESC[id],14)
-	var tip="格挡前 0.5 秒免伤，雫空衰减较慢。松开格挡满 0.3 秒恢复。"
+	var tip="格挡前 0.5 秒免伤。雫空 B 每 15 秒可用超出 500 的能量护体，1.5 EN 抵 1 点伤害。"
+	if zero_active(): tip="近战命中攻速 +1，挥空 −1。远程命中伤害 +1，落空 −2。各 6 层。"
 	if kit.form==3:
 		tip="受击后 2 秒内增伤衰减，斩击附带分裂巨浪，蓄力回旋三轮散射。" if melee else "轻击留下半透明水印，蓄力命中引爆水印。换装清除水印。"
 	elif kit.form==4:
 		tip="命中散出碎片，近战 5 – 6 发，蓄力重击 7 – 8 发，飞拳 1 – 3 发。"
 	elif roze and kit.form==2:
 		tip="第三次解放后蓄能 3 秒，锁定生命最高的敌人。解体后停机 10 秒。"
-	label(198,596,tip,15,ICE)
+	label(198,596,tip,15,ICE,482)
 	label(718,596,"牌库 %d    墓地 %d    回收 %d%%"%[kit.deck.size(),kit.grave.size(),supply],16,ICE)
-	label(198,628,"每枚异色标记使伤害 +30%    ·    新标记延长旧标记 3 秒    ·    持续 12 秒 / 冷却 24 秒",16,WHITE)
-	label(947,628,"连续 10 秒无伤  ·  增伤 15%",16,GOLD)
+	label(198,628,("每枚异色标记使伤害 +60%" if zero_active() else "每枚异色标记使伤害 +30%")+"    ·    新标记延长旧标记 3 秒    ·    持续 12 秒 / 冷却 24 秒",16,WHITE)
+	label(947,628,"无伤每 15 秒  伤害和回能 +10%  ·  上限 60%" if zero_active() else "无伤每 15 秒  伤害和回能 +5%  ·  上限 30%",16,GOLD)
 	ln(198,653,1236,653,Color("3c546e"))
-	label(198,681,"露世每 60 秒可召唤，LINK +1。首次召唤回满生命，未召唤时致命伤自动呼叫。露世有 2 LINK 可按 %s 换装泽克。"%key_text(KEY_5) if support else "致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
+	label(198,681,"零露  /  受伤 +50，增益翻倍。登场自选魔法，连刀解除封锁。双纽闪门每组回收 1 台机甲和 1 张魔法，恢复 200 HP。" if fusion else "露世每 60 秒可召唤，LINK +1。首次召唤回满生命，未召唤时致命伤自动呼叫。露世有 2 LINK 可按 %s 换装泽克。"%key_text(KEY_5) if support else "致命伤优先消耗 %d EN 抵挡，冷却 %d 秒。能量不足或冷却中，机甲可紧急脱离一次，零衣满血回场。"%[BARRIER_COST,BARRIER_COOLDOWN],16,ICE)
 	if encounter_help():
 		label(198,718,encounter_help(),16,MINT)
 	elif arena==Arena.AZALEA:
 		label(198,718,"30% 换装    ·    镰刃内圈安全    ·    绕后破盾    ·    干扰波可打断双瞳齐射",17,AZ_VIOLET)
-	else: label(198,718,"%s 回收    ·    %s 墓地满 12 张时洗回 6 张发动联合轰击    ·    "%[key_text(KEY_G),key_text(KEY_B)]+(key_text(KEY_0)+" 召唤露世" if support else key_text(KEY_Q)+" → "+key_text(KEY_0)+" 解甲拔刀"),17,DIM)
+	else: label(198,718,"%s 回收    ·    %s 墓地满 12 张时洗回 6 张发动联合轰击    ·    "%[key_text(KEY_G),key_text(KEY_B)]+(key_text(KEY_5)+" 召唤零露" if fusion else (key_text(KEY_0)+" 召唤露世" if support else key_text(KEY_Q)+" → "+key_text(KEY_0)+" 解甲拔刀")),17,DIM)
 	label(1010,718,"Backspace  返回整备",17,GOLD)
 
 func catalogue():

@@ -1,4 +1,7 @@
 extends SceneTree
+class CheckPilot extends "res://chronicle.gd":
+	func progress_path(): return "res://.godot/check-pilot.cfg"
+
 class ArtTest extends "res://flight.gd":
 	func art_path(id):
 		return "res://.godot/card-test-%d.png"%id
@@ -53,12 +56,14 @@ func run():
 	check(restored.artwork.has(0) and restored.artwork[0].get_height()==384,"restore artwork")
 	restored.free()
 	g=load("res://battle.tscn").instantiate()
+	g.set_script(CheckPilot)
 	root.add_child(g)
 	g.set_process(false)
-	# Exercise emergency ejection regardless of the selected support in the local save.
+	# Emergency ejection is mutually exclusive with both supports.
+	g.set_zero(false)
 	g.roze_selected=false
 	g.audio.muted=true
-	check(g.artwork.size()==13 and g.Kit.DESC.size()==13 and g.FORMS_ART.size()==5,"all built-in illustrations available")
+	check(g.artwork.size()==14 and g.Kit.DESC.size()==14 and g.FORMS_ART.size()==5,"all built-in illustrations available")
 	check(g.HAMP.get_size()==Vector2(1254,1254),"Hamp artwork anchor resolution")
 	for atlas in [g.ACE_SHEET,g.MOVES]:
 		var pixels=Image.new()

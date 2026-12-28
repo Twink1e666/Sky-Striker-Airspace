@@ -15,7 +15,13 @@ func begin(use_preview=false):
 	court=null
 	super(use_preview)
 
+func unlock_secret(bit):
+	if not secrets & bit:
+		secrets|=bit
+		save_log()
+
 func open_malice():
+	unlock_secret(1)
 	twins.close()
 	screen="intrusion"
 	boot_age=0.
@@ -76,7 +82,7 @@ func _input(event):
 func encounter_help():
 	if not court: return super()
 	if phase==2: return "双卒轮流出招，金边标示出招方。击破一名后皇后提速，全灭解除 78% 减伤。"
-	return "用远程攻击红棋，用近战攻击白棋。切换硬直期间两类攻击均有效。兵卒在场时本体减伤 78%。"
+	return "远程打红棋，近战打白棋。单机造成 15% 或多机合计 30% 伤害时换装，换装时均可攻击。"
 
 func clean_flight():
 	return (court!=null or run_kind!="") and not lab and lesson<0
@@ -108,7 +114,11 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 		poise*=.35
 	var before=boss_hp
 	super(dmg,poise,ignore,hit_y,fire_hit,source,shooter)
-	if before>boss_hp: court.king.flash=.07
+	if before>boss_hp:
+		court.king.flash=.07
+		var form=kit.form if shooter<0 else shooter
+		if form==0 and zero_active(): form=5
+		court.register_hit(form,before-boss_hp)
 
 func mode_multiplier(f,source):
 	if court: return 1.36 if court.switch_left>0 else 1.
@@ -533,6 +543,7 @@ func ace_hud():
 	var id=a.unit
 	var c=Court.HUES[id]
 	var hint=["免疫近战  ·  以远程攻击","免疫远程  ·  以近战攻击",""][mini(2,id)]
+	if phase==1: hint+="  /  "+("多机 30%" if court.mixed else "单机 15%")
 	if id==Court.HEART: hint="红心加密  /  双重召唤"
 	if court.warning: hint="即将切换   →   "+Court.NAMES[1-id]
 	if court.switch_left>0: hint="红心加密中" if phase==2 and court.switch_left>1.2 else "切换硬直   ·   全攻击有效"
@@ -551,7 +562,9 @@ func ace_hud():
 	for j in range(court.waves,Court.SUMMON.size()):
 		box(166+1108*Court.SUMMON[j],765,3,15,GILT)
 	if phase==1: box(166+1108*Court.CORONATION,765,3,15,WHITE)
-	if court.warning: box(154,729,1132*court.warning,3,Court.HUES[1-id])
+	if phase==1 and not court.switch_left:
+		var progress=clampf(court.outfit_damage/court.change_target(),0.,1.)
+		box(154,729,1132*progress,3,Court.HUES[1-id])
 
 
 func card_soldier(m):

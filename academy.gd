@@ -94,6 +94,7 @@ func begin(use_preview=false):
 func train(index):
 	begin()
 	support=null
+	fusion=null
 	lesson=index
 	successes=0
 	elapsed=0

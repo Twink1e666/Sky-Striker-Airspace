@@ -646,6 +646,7 @@ func insignia(p,f,c,s=1.):
 			for side in [-1,1]: ln(x-4*s,y+side*4*s,x+4*s,y-side*4*s,c,2*s)
 
 func mark_color(f):
+	if f==7: return Color("9dfaff")
 	if f>=5: return Color(Rig.HUES[0 if f==5 else 2])
 	return Color(Kit.TINT[f]) if f else Color("ff5574")
 
@@ -668,6 +669,8 @@ func draw_stamp(target,at):
 		if marks[f]-t>MARK_TIME: ring(p,10.,Color(c,.7),1.)
 		p.x+=20.
 
+func draw_silver_shot(_s): pass
+func draw_pearl_shot(_s): pass
 func draw_suit_shot(_s): pass
 
 # Hulls face left in their local coordinate system. Vanes and actuators
@@ -757,7 +760,7 @@ func card_soldier(_m): pass
 
 func ordnance():
 	for m in mobs:
-		if m.get("wing",false) or m.get("module",false): continue
+		if m.has("furn") or m.get("wing",false) or m.get("module",false): continue
 		if m.get("card_suit",-1)>=0:
 			card_soldier(m)
 			continue
@@ -920,6 +923,12 @@ func ordnance():
 			if s.hostile!=hostile: continue
 			if s.kind in ["chip","breaker","ripple","umbra"]:
 				payload.paint_projectile(self,s)
+				continue
+			if s.has("silver"):
+				draw_silver_shot(s)
+				continue
+			if s.has("pearl"):
+				draw_pearl_shot(s)
 				continue
 			if s.has("suit"):
 				draw_suit_shot(s)

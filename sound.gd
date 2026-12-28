@@ -1,10 +1,11 @@
 extends Node
 const DEPLOY=preload("res://score/duel/deploy.wav")
-const INTROS=[null,DEPLOY,preload("res://score/duel/kagari.wav"),preload("res://score/duel/shizuku.wav"),DEPLOY]
+const INTROS=[null,DEPLOY,preload("res://score/duel/kagari.wav"),preload("res://score/duel/shizuku.wav"),DEPLOY,preload("res://score/duel/zero.wav")]
 var intro=AudioStreamPlayer.new()
 # Isolated from the supplied 22.00.19.02 recording after the music was muted.
 # Separate takes preserve the original pitch of each action.
 const LEVELS={
+	"silver_bell":-16,"cuckoo":-18,
 	"shot":-19,"clang":-18,"splash":-16,"gust":-16,"punch":-15,
 	"defeat":-12,"select":-15,"switch":-15,"draw":-15,"remove":-16,"lock":-15,
 	"equip":-14,"alert":-16,"cut":-14,"cleave":-14,"rush":-13,
@@ -62,6 +63,32 @@ func stop_intro():
 func _init():
 	add_child(intro)
 
+# Two descending wooden whistles for the clock. Inharmonic partials give
+# the entrance bell a longer, metallic decay over the music.
+func castle_chime(bird):
+	var rate=24000
+	var count=int(rate*(.37 if bird else 1.43))
+	var pcm=PackedByteArray()
+	pcm.resize(count*2)
+	for i in count:
+		var t=i/float(rate)
+		var wave=0.
+		if bird:
+			var local=fmod(t,.185)
+			var freq=988. if t<.185 else 784.
+			var phase=TAU*(freq*local+1.6*sin(12.*local))
+			wave=(.55*sin(phase)+.09*sin(phase*2.))*sin(PI*local/.185)
+		else:
+			var phase=TAU*523.25*t
+			wave=.36*sin(phase)*exp(-2.9*t)+.25*sin(phase*2.008)*exp(-4.1*t)+.16*sin(phase*2.71)*exp(-6.8*t)+.11*sin(phase*4.18)*exp(-9.*t)
+		var envelope=smoothstep(0.,.003,t)*smoothstep(0.,.084,(count-i)/float(rate))
+		pcm.encode_s16(i*2,roundi(wave*envelope*32767.))
+	var stream=AudioStreamWAV.new()
+	stream.format=AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate=rate
+	stream.data=pcm
+	return stream
+
 func _ready():
 	setup_score()
 	for i in 10:
@@ -76,10 +103,13 @@ func cue(id):
 	last_played[id]=now
 	var p=voices[cursor]
 	cursor=(cursor+1)%voices.size()
+	if id in ["silver_bell","cuckoo"] and not bank.has(id): bank[id]=castle_chime(id=="cuckoo")
 	p.stream=bank[id]
 	p.volume_db=LEVELS.get(id,-11)
 	p.play()
 
+const CASTLE_SCORE=[preload("res://score/silver_walk.ogg"),preload("res://score/silver_duel.ogg")]
+const PEARL_SCORE=[preload("res://score/pearl1.ogg"),preload("res://score/pearl2.ogg"),preload("res://score/pearl3.ogg")]
 const SCORE=[preload("res://score/phase1.ogg"),preload("res://score/phase2.ogg"),preload("res://score/phase3.ogg")]
 # The two supplied menu recordings differ in mean level by 13 dB.
 const MENU_MUSIC=[preload("res://score/lobby.ogg"),preload("res://score/twins.ogg")]
@@ -120,6 +150,15 @@ func menu_step(screen,dt):
 		p.volume_db=-80 if muted or music_off else MENU_DB[i]+linear_to_db(maxf(gain,.00001))-(8. if intro.playing else 0.)
 		if not active and menu_gain[i]<=0. and p.playing: p.stop()
 
+var current_score=SCORE
+func use_score(tracks):
+	current_score=tracks
+	for i in tracks.size():
+		var stream=tracks[i]
+		stream.loop=true
+		stream.loop_offset=0. if current_score==CASTLE_SCORE else 1.2
+		if channels[i].stream!=stream: channels[i].stream=stream
+
 func reset_score():
 	menu_gain.fill(0.)
 	for p in menus: p.stop()
@@ -128,10 +167,11 @@ func reset_score():
 	for p in channels:
 		p.stream_paused=false
 		p.stop()
+	use_score(SCORE)
 
 func score_step(stage,paused,dt):
 	# Repair drones can heal across a boundary. Never restart an earlier cue.
-	music_stage=maxi(stage,music_stage) if stage>0 else 0
+	music_stage=stage if current_score==CASTLE_SCORE else (maxi(stage,music_stage) if stage>0 else 0)
 	for i in channels.size():
 		var p=channels[i]
 		p.stream_paused=paused

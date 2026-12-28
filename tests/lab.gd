@@ -154,11 +154,11 @@ func run():
 		setup(3,b)
 		g.energy=620
 		g.hurt(250)
-		check(g.hp==(1270 if b else 1150) and g.energy==(500 if b else 620),"water threshold")
+		check(g.hp==(1230 if b else 1150) and g.energy==(500 if b else 620),"water threshold")
 	setup(3,true)
 	g.energy=1500
 	g.hurt(400)
-	check(g.energy==1000 and g.hp==1500,"EN absorbs entire hit")
+	check(g.energy==750 and g.hp==1500,"EN absorbs entire hit")
 	setup(3,true)
 	g.energy=300
 	g.hurt(150)

@@ -54,7 +54,15 @@ func immunity():
 	check(g.boss_hp==initial and g.stagger==0,"red rejects melee and fire ticks")
 	g.strike(500,0,false,null,false,"gun")
 	check(g.boss_hp<initial,"red accepts projectiles")
-	a.switch_in=.83
+	check(not a.warning and a.outfit_damage==initial-g.boss_hp,"immunities don't count")
+	a.king.left=120.
+	a.deal_in=100.
+	g.timers.inv=200.
+	step(800)
+	check(a.king.unit==a.RED and not a.warning,"time alone cannot switch")
+	g.strike(a.max_life*.15-a.outfit_damage-1.,0,true)
+	check(not a.warning,"just below 15%")
+	g.strike(1.,0,true)
 	step(1)
 	check(a.warning>0 and a.king.unit==a.RED,"preannounce")
 	step(51)
@@ -67,6 +75,37 @@ func immunity():
 	check(g.boss_hp==initial and not g.payload.fields,"white also stops cannon")
 	g.strike(500,0,false,null,false,"melee")
 	check(g.boss_hp<initial,"white accepts melee")
+
+func change_by_damage():
+	g.start_malice()
+	var a=g.court
+	a.arrival=0.
+	g.timers.inv=100.
+	var board=a.king.unit
+	g.strike(5600.,0,true,null,false,"spell",1)
+	g.strike(6100.,0,true,null,false,"spell",2)
+	check(a.mixed and not a.warning and a.outfit_damage==11700.,"two suits use combined threshold")
+	g.strike(11519.,0,true,null,false,"spell",1)
+	check(not a.warning,"just below 30%")
+	g.strike(1.,0,true,null,false,"spell",1)
+	check(a.warning and a.outfit_damage==23220.,"trigger at 30%")
+	step(45)
+	check(a.king.unit!=board and not a.mixed and not a.outfit_damage,"reset with outfit")
+	g.strike(300.,0,true)
+	check(not a.outfit_damage,"free punish")
+	step(96)
+	var hp=g.boss_hp
+	g.strike(1000.,0,true)
+	check(a.outfit_damage==hp-g.boss_hp and a.outfit_damage<300.,"guard reduction before threshold")
+	a.shift(g,true)
+	a.switch_left=0.
+	a.deal_in=0.
+	a.sentries(g,.01)
+	check(g.mobs.size()==3,"larger queen deal")
+	a.sentries(g,7.)
+	check(g.mobs.size()==4,"queen tops up even with survivors")
+	a.sentries(g,8.)
+	check(g.mobs.size()==4,"bounded sentries")
 
 func court_chain():
 	g.start_malice()
@@ -327,8 +366,12 @@ func star():
 	check(g.mobs[0].hp<=0 and g.mobs[1].hp>0,"only enemies on beam erased")
 	check(g.payload.power_spent>=1150 and g.energy<2 and hp-g.boss_hp>15000 and (g.cd("broken")>0 or g.stagger>1000),"energy damage and poise")
 	check(g.payload.fields.size()==2,"singularities")
-	step(56)
-	check(projectiles("umbra").size()>=15 and not g.payload.fields,"delayed starburst")
+	# Count the actual burst before collisions with the newly switching queen.
+	step(50)
+	check(not projectiles("umbra") and g.payload.fields.size()==1,"singularity persists until collapse")
+	g.payload.tick(g,.10)
+	check(projectiles("umbra").size()==19 and not g.payload.fields,"delayed starburst")
+	step(6)
 	check(g.roze.disabled>9.8,"ten seconds after collapse")
 	step(602)
 	check(g.screen=="fight" and not g.roze.disabled,"drone recovery")
@@ -367,7 +410,6 @@ func attacks():
 			a.switch_left=0.
 		var who=a.pawns[0] if a.pawns else a.king
 		who.unit=id
-		a.switch_in=120.
 		var seen=[]
 		for frame in 1020:
 			step(1)
@@ -392,6 +434,7 @@ func run():
 	await keyboard_gate()
 	gate()
 	immunity()
+	change_by_damage()
 	court_chain()
 	water()
 	fragments()

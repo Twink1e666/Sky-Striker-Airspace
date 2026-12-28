@@ -26,6 +26,9 @@ func begin(use_preview=false):
 
 func _input(event):
 	if arena!=Arena.LEGACY and screen=="fight" and event is InputEventKey and event.pressed and not event.echo and cutin_left<=0:
+		if fusion and menu in ["","wheel"] and event.keycode in [KEY_5,KEY_KP_5]:
+			request_zero()
+			return
 		if support and menu in ["","wheel"] and event.keycode in [KEY_0,KEY_KP_0,KEY_5,KEY_KP_5]:
 			request_support(event.keycode in [KEY_5,KEY_KP_5])
 			return
@@ -53,7 +56,7 @@ func release_frame():
 	if arena==Arena.LEGACY: return
 	if not kit.form or kit.swap_cd>0 or cd("stun"): return
 	close_select()
-	if support: return
+	if support or fusion: return
 	if kit.form==3: payload.leave_water(self)
 	kit.equip(0)
 	reservoir=0
@@ -136,7 +139,7 @@ func change_form(f,immediate=false):
 func block_damage(dmg):
 	if arena!=Arena.LEGACY:
 		if kit.form==3: reservoir=mini(4,reservoir+1)
-		if cd("parry"):
+		if cd("parry") and not kit.sealed:
 			for f in range(1,5): kit.lock[f]=maxf(0,kit.lock[f]-.9)
 	super(dmg)
 

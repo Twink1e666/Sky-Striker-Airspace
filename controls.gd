@@ -4,7 +4,7 @@ extends RefCounted
 const ACTIONS=[KEY_W,KEY_A,KEY_S,KEY_D,KEY_CTRL,KEY_SPACE,KEY_E,KEY_X,KEY_Q,KEY_G,
 	KEY_1,KEY_2,KEY_3,KEY_4,KEY_0,KEY_5,KEY_B,-1,-2,KEY_TAB]
 const TITLES=["向上","向左","向下","向右","精准移动","闪避 / 挣脱","格挡","切换模式","换装轮盘","回收",
-	"手牌 1 / 飒天","手牌 2 / 燎里","手牌 3 / 雫空","机载 / 魁奈","解甲 / 露世","泽克","联合轰击","轻击","重击 / 蓄力","暂停"]
+	"手牌 1 / 飒天","手牌 2 / 燎里","手牌 3 / 雫空","机载 / 魁奈","解甲 / 露世","泽克 / 零露","联合轰击","轻击","重击 / 蓄力","暂停"]
 const RESERVED=[KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE,KEY_CAPSLOCK,KEY_P,KEY_PERIOD,KEY_R,KEY_F1,KEY_M,KEY_N,KEY_V,KEY_KP_0,KEY_KP_5,KEY_ALT,KEY_META]
 var codes=ACTIONS.duplicate()
 var draft=[]

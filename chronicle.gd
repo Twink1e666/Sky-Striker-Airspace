@@ -1,4 +1,4 @@
-extends "res://malice.gd"
+extends "res://silver_art.gd"
 
 const BACK_BUTTON=Rect2(1193,39,170,47)
 const LAUNCH_BUTTON=Rect2(1054,675,308,68)
@@ -40,11 +40,17 @@ func choose_home(i):
 		3: train(0)
 
 func stage_rect(i):
-	return Rect2(74,128+i*76,433,66)
+	return Rect2(74,128+i*56,433,50) if screen=="raid" else Rect2(74,128+i*76,433,66)
 
 func show_stage(id):
 	if screen=="route" and id>unlocked_stage: return
 	if screen=="raid":
+		if id>=8:
+			if secrets & (1<<(id-8)):
+				if id==8: start_malice()
+				elif id==9: start_pearl()
+				else: start_castle()
+			return
 		start_route(0 if id==7 else id,"rush" if id==7 else "duel")
 	else: start_route(id,"story")
 
@@ -98,10 +104,11 @@ func _input(event):
 	var confirm=key in [KEY_ENTER,KEY_KP_ENTER]
 	if screen=="ready" and not drawer and not preview_form and not preview:
 		if mouse==1 and AVATAR.has_point(p):
-			if roze_available():
-				roze_selected=not roze_selected
-				save_log()
-				audio.cue("select")
+			if zero_selected: set_zero(false)
+			elif roze_selected or not roze_available(): set_zero(true)
+			else: roze_selected=true
+			save_log()
+			audio.cue("select")
 			return
 		if key==KEY_F2:
 			choose_home(2)
@@ -133,9 +140,13 @@ func _input(event):
 				for i in RECORD_TABS.size():
 					if RECORD_TABS[i].has_point(p): view_easy=bool(i)
 			return
-		var cap=7 if screen=="raid" else unlocked_stage
+		var cap=7+SECRET_TITLES.size() if screen=="raid" else unlocked_stage
 		if key in [KEY_DOWN,KEY_UP] or mouse in [4,5]:
+			var previous=focus_stage
 			focus_stage=posmod(focus_stage+(1 if key==KEY_DOWN or mouse==5 else -1),cap+1)
+			# Wrapping upward from the first row goes to the last playable entry.
+			if screen=="raid" and not previous and focus_stage==cap:
+				while focus_stage>=8 and not (secrets & (1<<(focus_stage-8))): focus_stage-=1
 		if mouse==1:
 			for i in cap+1:
 				if stage_rect(i).has_point(p):
@@ -260,24 +271,28 @@ func ace_badge(at,id,r):
 func stage_screen():
 	var raid=screen=="raid"
 	var p=get_local_mouse_position()
-	for i in (8 if raid else 7):
+	for i in (8+SECRET_TITLES.size() if raid else 7):
 		var r=stage_rect(i)
-		var y=r.position.y
+		var y=r.position.y-(9 if raid else 0)
 		var hot=focus_stage==i
-		var locked=not raid and i>unlocked_stage
-		var c=LIME if i==7 else TONES[i]
+		var locked=(not raid and i>unlocked_stage) or (i>=8 and not (secrets & (1<<(i-8))))
+		var c=secret_color(i) if i>=8 else (LIME if i==7 else TONES[i])
 		var ink=INK if hot else (DIM if locked else WHITE)
-		panel(74,y,433,66,c if hot else (Color("253957") if r.has_point(p) else PANEL),Color.TRANSPARENT if locked else c)
-		headline(94,y+41,"EX" if i==7 else "%02d"%(i+1),23,INK if hot else (DIM if locked else c))
-		label(151,y+41,("车轮战" if i==7 else TARGETS[i]) if raid else TITLES[i],19 if raid and i==5 else 21,ink)
+		panel(74,r.position.y,433,r.size.y,c if hot else (Color("253957") if r.has_point(p) else PANEL),Color.TRANSPARENT if locked else c)
+		headline(94,y+41,"SP" if i>=8 else "EX" if i==7 else "%02d"%(i+1),23,INK if hot else (DIM if locked else c))
+		label(151,y+41,(SECRET_TITLES[i-8] if i>=8 else "车轮战" if i==7 else TARGETS[i]) if raid else TITLES[i],19 if raid and i==5 else 21,ink)
 		var state=""
 		if locked: state="未解锁"
+		elif i>=8: state="已解锁"
 		elif raid and i==7: state="七连战"
 		elif raid and logbook.flawless & (1<<i): state="无伤"
 		elif not raid and logbook.clears & (1<<i): state="完成"
 		label(414,y+40,state,14,ink)
 		if hot: arrow(485,y+34,1,ink)
 	var id=focus_stage
+	if raid and id>=8:
+		secret_preview(id)
+		return
 	var c=TONES[id] if id<7 else LIME
 	panel(545,128,817,518,PANEL,c)
 	stage_art(id,547,131,813,407)
@@ -369,3 +384,32 @@ func intro():
 	label(973,556,"B   返回卡组整备",17,ICE)
 	nav_button(EXIT_BUTTON,"ESC   返回大厅",ICE)
 	nav_button(AGAIN_BUTTON,action_text(),tint,true)
+
+func secret_color(id):
+	return [Color("ef99ff"),Color("72ebff"),Color("e6c5ff")][id-8]
+
+func secret_preview(id):
+	var j=id-8
+	var c=secret_color(id)
+	var access=secrets & (1<<j)
+	panel(545,128,817,518,PANEL,c)
+	var rect=Rect2(547,131,813,407)
+	if j==2:
+		castle_cover(rect)
+	elif j:
+		draw_texture_rect_region(OCEAN,rect,Rect2(0,280,1200,601))
+		box(547,131,813,407,Color("07183445"))
+		merfolk.draw(self,Tide.REINO,Vector2(854,288),1.,.754,.0,0.,0,Color("d9ecff"),Vector2.ZERO,true)
+		merfolk.draw(self,Tide.KIT,Vector2(1124,288),-1.,.77,.0,0.,0,Color.WHITE,Vector2.ZERO,true)
+	else:
+		draw_texture_rect_region(INTRUSION,rect,Rect2(0,0,1200,601))
+	for k in 96: box(547,346+2*k,813,2,Color("051326",pow(k/95.,1.25)))
+	headline(575,465,"SPECIAL    /    "+["M ∀ L I C E","TEARLAMENTS","LABRYNTH"][j],21,c)
+	label(574,514,SECRET_TITLES[j],37)
+	var descriptions=["在红白棋局中击破兵卒，迎接红心皇后的审判。","迎战三位人鱼，再与随机降临的海中首领决战。","穿过机关回廊，击败执事与双女仆，追上白银城的主人。"]
+	var hints=["红棋免疫近战，白棋免疫远程。","雷诺哈特抵抗远程，琪多卡洛斯抵抗近战。","巨斧与双剑随机登场。决战时，拉比林斯会换上另一套武器。"]
+	label(570,578,descriptions[j],19,WHITE,773)
+	label(570,617,hints[j] if access else secret_hint(j),18,c,775)
+	label(552,718,"可在训练场单独模拟各形态" if access else "直播双子    /    点击左侧条码",18,ICE)
+	nav_button(LAUNCH_BUTTON,"ENTER    出击" if access else "未解锁",LIME if access else DIM,bool(access))
+	label(76,783,"↑ ↓   选择      /      右键返回",15,DIM)

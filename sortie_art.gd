@@ -622,6 +622,9 @@ func escort_art(i,now):
 	reset_view()
 
 func fighter(now):
+	if fusion:
+		fusion.art.paint(self,fusion,now)
+		if fusion.active: return
 	super(now)
 	if support and (support.flight_order() or (roze and (kit.form==2 or roze.launch>0))): draw_escorts(now)
 	if not roze: return

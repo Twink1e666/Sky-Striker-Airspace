@@ -63,8 +63,8 @@ func health_and_damage():
 	g.start_route(0,"duel")
 	g.gate_time=0.
 	g.timers.inv=100.
-	step(603)
-	check(g.clean_bonus and g.incoming_multiplier()==1.15,"clean flight damage")
+	step(903)
+	check(g.clean_bonus and g.incoming_multiplier()==1.05,"clean flight damage")
 	g.hurt(250)
 	check(g.clean_bonus,"invulnerable hits ignored")
 	g.lose_health(200,false)

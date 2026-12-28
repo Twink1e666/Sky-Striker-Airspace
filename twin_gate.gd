@@ -75,7 +75,16 @@ func target(p):
 
 func submit():
 	if field==null or not field.visible: return
-	if field.text.to_upper()=="MALICE" and ui.has_method("open_malice"):
+	var code=field.text.strip_edges().to_upper()
+	if code in ["LABRYNTH","SILVER CASTLE","SILVER"] and ui.has_method("open_castle"):
+		leave()
+		ui.open_castle()
+		return
+	if code in ["TEARLAMENTS","TEAR","CRYME"] and ui.has_method("open_pearl"):
+		leave()
+		ui.open_pearl()
+		return
+	if code=="MALICE" and ui.has_method("open_malice"):
 		leave()
 		ui.open_malice()
 		return

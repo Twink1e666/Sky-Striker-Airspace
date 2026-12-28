@@ -96,6 +96,8 @@ var engine_velocity=Vector2.ZERO
 var engine_facing=1.
 var engine_turn=0.
 
+var secrets=0
+
 func log_path():
 	return progress_path().get_basename()+"_story.cfg"
 
@@ -106,12 +108,14 @@ func _ready():
 	var file=ConfigFile.new()
 	if file.load(log_path())==OK:
 		easy_mode=file.get_value("options","easy",false)
+		secrets=int(file.get_value("options","secrets",0))
 		for index in BOOK_SECTIONS.size():
 			for k in EMPTY_BOOK:
 				records[index][k]=file.get_value(BOOK_SECTIONS[index],k,records[index][k])
 	# Unlocks are shared. Medals, times and match totals stay independent.
 	var clears=records[0].clears | records[1].clears
 	roze_selected=roze_available() and file.get_value("options","roze",false)
+	set_zero(file.get_value("options","zero",false))
 	while unlocked_stage<Stage.SPECTRA and clears & (1<<unlocked_stage):
 		unlocked_stage+=1
 
@@ -122,6 +126,8 @@ func save_log():
 	var file=ConfigFile.new()
 	file.set_value("options","easy",easy_mode)
 	file.set_value("options","roze",roze_selected)
+	file.set_value("options","zero",zero_selected)
+	file.set_value("options","secrets",secrets)
 	for index in BOOK_SECTIONS.size():
 		for k in EMPTY_BOOK: file.set_value(BOOK_SECTIONS[index],k,records[index][k])
 	log_error=file.save(log_path())!=OK
@@ -247,9 +253,9 @@ func simulate(dt):
 		return
 	super(dt)
 
-func hit_unit(m,amount,f=-1):
+func hit_unit(m,amount,f=-1,limit=INF):
 	var old_hp=m.hp
-	super(m,amount,f)
+	super(m,amount,f,limit)
 	if run_kind and arena!=Arena.SWARM and old_hp>0 and m.hp<=0 and not m.get("wing",false) and m.get("role")!="pod":
 		counted_drones+=1
 	if amount>0 and (m.get("wing",false) or m.get("module",false)):

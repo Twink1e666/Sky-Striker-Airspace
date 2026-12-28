@@ -5,7 +5,8 @@ func run():
 	ConfigFile.new().save("res://.godot/route_test_story.cfg")
 	fresh()
 	click(Vector2(83,58))
-	check(not g.roze and g.screen=="ready","avatar locked")
+	check(g.zero_selected and not g.roze_selected and g.screen=="ready","Zero available before story rescue")
+	click(Vector2(83,58))
 	g.start_route(1,"duel")
 	kill()
 	check(not g.roze_available(),"challenge not story")
@@ -172,7 +173,9 @@ func run():
 	check(g.screen=="lose" and not g.revived and not g.roze,"no second rescue")
 	g.prepare()
 	click(Vector2(83,58))
-	check(not g.roze_selected,"switch back")
+	check(g.zero_selected and not g.roze_selected,"switch to Zero")
+	click(Vector2(83,58))
+	check(not g.roze_selected and not g.zero_selected,"switch back")
 	g.start_route(1,"duel")
 	g.gate_time=0
 	g.energy=0

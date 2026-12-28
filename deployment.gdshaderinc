@@ -1,4 +1,4 @@
-// The two captured sequences use twelve cells per sheet. Wind and earth use
+// The captured sequences use twelve cells per sheet. Wind and earth use
 // the original full resolution art. All effects run on the cut-in timeline.
 uniform float deploy_time = 0.0;
 uniform int armor = 0;
@@ -15,6 +15,24 @@ vec3 deploy(vec2 uv, vec3 accent){
 	float phi=atan(p.y,p.x+.0001);
 	float edge=abs(p.x);
 	vec3 bg=vec3(.006,.012,.032);
+	if(armor==5){
+		int cell=deploy_frame%12;
+		vec2 tile=vec2(float(cell%3),float(cell/3));
+		vec2 st=(uv-vec2(.5,.36))*vec2(.88,1.02)*(1.+.06*(1.-enter))+vec2(.50,.427);
+		vec3 film=texture(illustration,(tile+clamp(st,.002,.998))/vec2(3.,4.)).rgb;
+		float ray=pow(noise(vec2(phi*43.,u*1.8)),4.);
+		vec3 halo=vec3(1.,.58,.12)*(.23+ray)*exp(-2.8*r*r);
+		float edge_fade=1.-smoothstep(.25,.378,abs(st.x-.5));
+		// Follow the blade out to the right edge, excluding the turn counter.
+		float sword=smoothstep(.16,.47,film.r-film.b*.66)*smoothstep(.68,.86,st.x)*smoothstep(.28,.48,st.y);
+		float mask=max(edge_fade,sword);
+		mask*=1.-smoothstep(.79,.84,st.x)*(1.-sword);
+		mask*=smoothstep(.112,.19,st.y)*(1.-smoothstep(.765,.99,st.y));
+		mask*=smoothstep(.075,.24,max(film.g,film.b)+u*.18);
+		vec3 plate=mix(bg+halo,film,mask);
+		plate+=vec3(1.,.88,.62)*.4*exp(-450.*(u-.22)*(u-.22));
+		return mix(plate,bg,smoothstep(.70,.86,uv.y));
+	}
 	vec3 sprite;
 	float coverage;
 	float foreground=0.;
