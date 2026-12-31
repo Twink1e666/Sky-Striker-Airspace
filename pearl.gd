@@ -3,11 +3,9 @@ extends "res://malice.gd"
 const Tide=preload("res://pearl_tide.gd")
 const SECRET_TITLES=["码丽丝 · 镜中奇境","壹世坏-珍珠世界","恶魔城堡的陷阱"]
 var sea=null
-var lab_selection=false
 
 func begin(use_preview=false):
 	sea=null
-	lab_selection=false
 	super(use_preview)
 
 func open_pearl():
@@ -120,7 +118,7 @@ func hidden_lab(kind):
 
 func lab_button(id):
 	if id==100:
-		lab_selection=not lab_selection
+		lab_page=2
 		return true
 	if id>=105 and id<=122:
 		start_lab(id-100)
@@ -130,13 +128,11 @@ func lab_button(id):
 const CASTLE_DRILLS=["机关回廊","恶魔像","拉比林斯 · 巨斧","拉比林斯 · 双剑","执事阿里亚斯","双女仆","决战 · 巨斧","决战 · 双剑"]
 
 func lab_secrets():
-	option(100,1099,63,182,"隐藏关模拟",court!=null or sea!=null)
+	option(100,1099,63,182,"隐藏关模拟",lab_page==2)
 
 func lab_secret_panel():
-	if not lab_selection: return false
-	option(100,1099,63,182,"返回机体调试",true)
 	for j in 3:
-		var y=[123,259,449][j]
+		var y=[139,267,451][j]
 		var c=[VIOLET,ICE,Color("efd1ff")][j]
 		var access=secrets & (1<<j)
 		label(154,y+29,SECRET_TITLES[j],23,c)
@@ -148,9 +144,7 @@ func lab_secret_panel():
 		for k in titles.size():
 			var kind=[5,7,15][j]+k
 			option(100+kind,154+(k%4)*285,y+62+floori(k/4.)*53,272,titles[k],lab_kind()==kind)
-	label(154,648,"选择后可调整机体。按 R 重置当前对手，训练不影响通关进度。",17,ICE)
-	option(44,964,690,317,"F1    /    开始或继续训练",true)
-	return true
+	label(154,644,"选择对手后可继续配置武装。训练不影响主线进度。",16,DIM)
 
 func secret_hint(j):
 	return "在直播双子秘密口令处输入【%s】解锁"%[["MALICE","Tearlaments","Labrynth"][j]]

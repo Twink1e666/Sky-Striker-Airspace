@@ -355,7 +355,7 @@ func process_traps(g,dt):
 		var near=Geometry2D.get_closest_point_to_segment(g.pos,h.p,h.end) if h.kind in ["beam","thread","key","claw"] else h.p
 		if near.distance_to(g.pos)<=h.r:
 			h.touch=true
-			g.hurt(h.dmg,true,98.)
+			g.hurt(h.dmg,true,98.,null,h.p-g.pos)
 	traps=traps.filter(func(h):return h.life>0)
 
 func advance(g,a,dt,minor):
@@ -435,7 +435,7 @@ func advance(g,a,dt,minor):
 				a.freq=.034
 			a.freq-=dt
 			if not a.touch and Geometry2D.get_closest_point_to_segment(g.pos,before,a.p).distance_to(g.pos)<51:
-				g.hurt(240. if frenzy else 180.)
+				g.hurt(240. if frenzy else 180.,true,220,null,a.from-a.goal)
 				a.touch=true
 		else:
 			var motion=1.-clampf(a.left/a.span,0.,1.)

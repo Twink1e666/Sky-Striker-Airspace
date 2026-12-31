@@ -62,7 +62,7 @@ func shard(g,p,angle,h,c):
 func portal(g,p,u,c,r):
 	var alpha=sin(PI*u)
 	var hue=Color(c,alpha)
-	g.plasma(4,p,r*3.4,r*4.,Color(c,alpha*.65))
+	g.plasma(4,p,r*3.4,r*4.,Color(c,alpha*.33))
 	for side in [-1,1]:
 		var center=p+Vector2(side*r*pow(u,2.)*.65,0)
 		var rot=0. if side>0 else PI
@@ -75,7 +75,8 @@ func portal(g,p,u,c,r):
 			shard(g,center+d*rad,angle,16. if not k else 8.,hue)
 			if abs(k)<4:
 				g.ring(center+d*(rad-23.),17.,Color(c,alpha*.59),1.4,angle-2.,angle+2.)
-	if u<.45:
+	if u<.25:
+		hue.a*=1.-smoothstep(.14,.25,u)
 		var q=p-Vector2(0,17)
 		g.disc(q,21.,hue)
 		g.poly([p.x-7,p.y-4,p.x+7,p.y-4,p.x+16,p.y+39,p.x-16,p.y+39],hue)
@@ -88,11 +89,186 @@ func petals(g,p,c,u,side):
 		var point=p+v+Vector2(side*u*u*(110.+j*7.),48.*u*u+sin(u*6.+a)*19.)
 		shard(g,point,a+u*4.,(5.+j%6)*sin(PI*u),Color(c,sin(PI*u)*.94))
 
+# Each door carries its owner's insignia. This layer sits behind the painted
+# body, and never changes a target position or a weapon's collision shape.
+func crest(g,id,p,c,k,r):
+	if k<.016: return
+	var gold=Color("ffdeb0",k)
+	g.draw_set_transform(p,0.,Vector2.ONE*r)
+	match id:
+		C.STATUE:
+			for side in [-1,1]:
+				for i in 4:
+					var x=side*(14.+12.*i)
+					g.poly([x,10,x+side*24.,-31+i*7,x+side*13,16+i*4,x,32+i*3],Color(c,k*.67))
+					g.ln(x,16,x+side*24.,-31+i*7,gold,1.8)
+			g.feather(Vector2.ZERO,Vector2.DOWN,114,10,Color(LACE,k))
+			g.ln(-23,-23,23,-23,gold,5.)
+		C.AXE,C.RAPIER:
+			if id==C.AXE:
+				for side in [-1,1]:
+					g.poly([0,-35,side*47,-54,side*35,-13,side*44,14,side*10,-1],Color(c,k*.79))
+					g.ln(0,-35,side*47,-54,gold,2.)
+				g.ln(0,-48,0,50,gold,5.)
+			else:
+				for side in [-1,1]:
+					var v=Vector2(.61*side,-.79)
+					g.feather(v*11.,v,121.,5.,Color(c,k))
+					g.draw_line(-v*23.+v.orthogonal()*15.,-v*23.-v.orthogonal()*15.,gold,3.)
+					g.draw_line(-v*23.,-v*51.,gold,4.)
+			for j in range(-2,3):
+				var q=Vector2(j*14.,-69.-10.*cos(j*PI))
+				g.feather(q,Vector2.UP,19.,4.,gold)
+			g.ln(-28,-57,28,-57,gold,3.)
+		C.BUTLER:
+			g.ring(Vector2.ZERO,43.,gold,3.)
+			g.ring(Vector2(0,-53),9.,gold,3.)
+			for i in 12:
+				var v=Vector2.from_angle(i*PI/6.)
+				g.draw_line(v*33,v*40,gold,2.)
+			g.draw_line(Vector2.ZERO,Vector2.from_angle(-g.castle.age*7.)*34.,Color(c,k),3.)
+			g.draw_line(Vector2.ZERO,Vector2.from_angle(-g.castle.age)*24.,gold,4.)
+		C.PINK:
+			g.suit(Vector2.ZERO,37.,0,Color(c,k))
+			for side in [-1,1]:
+				g.draw_arc(Vector2(side*26,-26),26,PI*.94,TAU,18,gold,2.,true)
+				g.ln(side*51,-21,0,48,gold,2.)
+		C.MINT:
+			g.ring(Vector2(0,-24),19.,gold,4.)
+			g.ln(0,-4,0,51,Color(c,k),6.)
+			for y in [23,38]: g.ln(0,y,18,y,gold,5.)
+	g.reset_view()
+
+func window(g,a,p,c,u,leaving=false):
+	var alpha=sin(PI*u)
+	if alpha<.014: return
+	var k=1.-u if leaving else u
+	var s=(.74 if a.id in [C.MINT,C.PINK] else 1.)*(.79+.21*alpha)
+	var r=112.*s
+	var spread=smoothstep(.23,.9,k)
+	var back=Color(NIGHT,alpha*.63)
+	var light=Color(c,alpha*.91)
+	for side in [-1,1]:
+		var hinge=p+Vector2(side*(r+spread*23.),0)
+		g.draw_set_transform(hinge,0.,Vector2(-side*(1.-.78*spread),1.)*s)
+		g.poly([0,127,0,-34,26,-91,77,-141,112,-161,112,127],back)
+		g.draw_polyline(PackedVector2Array([Vector2(0,127),Vector2(0,-34),Vector2(26,-91),Vector2(77,-141),Vector2(112,-161),Vector2(112,127),Vector2(0,127)]),light,2.,true)
+		for j in 3:
+			var x=21.+33.*j
+			var y=-69.-28.*j
+			g.poly([x,y,x+12.,y+33.,x+12.,78.,x,101.,x-12.,78.,x-12.,y+33.],Color(c,alpha*(.12+.085*j)))
+			g.ln(x,y,x-12.,y+33.,light,1.7)
+			g.ln(x-12.,y+33.,x-12.,78.,light,1.3)
+			shard(g,Vector2(x,53),PI*.5,13.,light)
+		g.reset_view()
+	var ink=alpha*smoothstep(.14,.27,k)
+	var q=p+Vector2(0,-134.*s*spread)
+	g.disc(q,54.*s*(1.-.35*spread),Color(NIGHT,ink*.79))
+	crest(g,a.id,q,c,ink,s*(1.-.42*spread))
+
+func regalia(g,a,p,c,u):
+	var wind=a.state=="tell"
+	var k=u if wind else 1.-u
+	var axis=Vector2.from_angle(a.angle)
+	var v=axis.orthogonal()
+	if a.state=="dash":
+		for side in [-1,1]:
+			var offset=v*side*21.
+			g.tracer(a.from+offset,p+offset,39.,Color(c,.9))
+			if a.id==C.RAPIER:
+				var at=p+axis*73.+offset
+				g.feather(at,axis,143.,4.,Color(LACE,.84))
+				g.gleam(at+axis*64,33,c,.87)
+		return
+	if a.state=="fall":
+		for j in [-1,0,1]:
+			var q=p+Vector2(49*j,43)
+			g.tracer(q+Vector2(0,-206.+45.*absf(j)),q,48.,Color(c,.78))
+		return
+	if a.state not in ["tell","release"]: return
+	var strength=smoothstep(0.,.64,k)
+	match a.id:
+		C.STATUE:
+			for side in [-1,1]:
+				for j in 5:
+					var ray=Vector2(side,0).rotated((-.91+.32*j)*side)
+					var q=p+ray*(153.-54.*k)
+					g.feather(q,ray.rotated(.41*side),78.-6.*j,11.,Color(c,.73*strength))
+			if not wind and a.move in C.SMASH: fracture(g,a.aim,112.,u,c)
+		C.AXE:
+			if not wind and a.move in C.SMASH:
+				fracture(g,a.aim,145.,u,c)
+			else:
+				for j in [-1,1]:
+					var q=p+Vector2(j*(208.-109.*k),-123.)
+					g.tensile_chain(q+Vector2(j*42.,-109.),q,c,strength*.79)
+					shard(g,q,PI*.5,21.,Color(c,strength))
+				crest(g,a.id,p+Vector2(0,-123),c,strength,.56)
+		C.RAPIER:
+			for side in [-1,1]:
+				var q=p+v*side*(103.-68.*k)
+				g.tracer(q-axis*144.,q+axis*80.,32.,Color(c,strength))
+				g.feather(q+axis*51.,axis,112.,4.,Color(LACE,strength))
+				g.gleam(q+axis*112.,31,c,strength)
+		C.BUTLER:
+			# Four porcelain saucers tilt in perspective as time reverses.
+			for i in 4:
+				var t0=i*PI*.5+u*1.92*(-1. if wind else 1.)
+				var q=p+Vector2(cos(t0)*124.,sin(t0)*91.)
+				g.draw_set_transform(q,.41*sin(t0),Vector2(1.,.32))
+				g.disc(Vector2.ZERO,24.,Color("0f254d",strength))
+				g.ring(Vector2.ZERO,24.,Color(LACE,strength),2.7)
+				g.ring(Vector2.ZERO,16.,Color(c,strength),2.)
+				g.reset_view()
+				g.gleam(q+Vector2(21,-5),17,c,strength)
+			if wind: crest(g,a.id,p+Vector2(0,-115),c,strength,.64)
+		C.PINK:
+			for side in [-1,1]:
+				var path=PackedVector2Array()
+				for j in 20:
+					var f=j/19.
+					path.append(p-axis*f*127.+v*side*(36.+sin(7.*f+u*4.)*35.+f*33.))
+				g.draw_polyline(path,Color(c,.71*strength),5.,true)
+				g.draw_polyline(path,Color(LACE,.86*strength),1.3,true)
+				g.suit(path[-1],12.,0,Color(c,strength))
+		C.MINT:
+			for j in 3:
+				var theta=(j-1)*.85+.26*k
+				var q=p+Vector2.from_angle(theta*1.26+PI*.5)*(169.-61.*k)
+				var d=Vector2.from_angle(theta+PI*.5)
+				g.draw_line(p,q,Color(c,.52*strength),1.8,true)
+				g.ring(q,10.,Color(LACE,strength),2.)
+				g.draw_line(q+d*9.,q+d*41.,Color(c,strength),4.)
+				for l in [28,37]: g.draw_line(q+d*l,q+d*l+d.orthogonal()*11.,Color(LACE,strength),2.5)
+
+func fracture(g,p,r,u,c):
+	var k=1.-smoothstep(.24,1.,u)
+	for i in 11:
+		var d=Vector2.from_angle(2.4*i)
+		var n=d.orthogonal()
+		var a=p+d*.23*r
+		var b=p+d*r*(.86+.11*sin(i))*smoothstep(0.,.24,u)
+		var path=PackedVector2Array([a,a.lerp(b,.41)+n*12.,a.lerp(b,.62)-n*9.,b])
+		g.draw_polyline(path,Color(NIGHT,.84*k),5.,true)
+		g.draw_polyline(path,Color(c,.96*k),2.,true)
+		g.feather(b+d*u*r*.5,d.rotated(u*3.),28.,5.,Color(c,k))
+
 func exit_pose(g,a,flee,u):
 	if u<=.001 or u>=.999: return
 	var c=C.HUES[a.id]
 	var p=a.p+Vector2(-a.face*207.*u*u,-94.*u) if flee else a.p+Vector2(-a.face*35.*u,45.*u*u)
 	var k=(3 if flee else 5) if a.id in [C.AXE,C.RAPIER] else 0
+	if flee:
+		window(g,a,p,c,u,true)
+	elif a.id==C.STATUE:
+		fracture(g,a.p,153.,u,c)
+	else:
+		var q=a.p+Vector2(0,-92.*u)
+		crest(g,a.id,q,c,sin(PI*u),1.-.36*u)
+		for j in 12:
+			var d=Vector2.from_angle(TAU*j/12.+u*.62)
+			var at=q+d*(38.+u*159.)+Vector2(0,146.*u*u)
+			shard(g,at,j-u*3.,23.*sin(u*PI),Color(c,.8*sin(u*PI)))
 	portal(g,p,1.-u,c,115.)
 	pose(g,a.id,k,p,a.face,a.face*u*.16,SIZE[a.id],Color(c,1.-smoothstep(.12,.83,u)),true)
 	petals(g,p,c,u,-a.face)
@@ -135,6 +311,7 @@ func fighter(g,a):
 	var lady=id in [C.AXE,C.RAPIER]
 	var stunned=a.stun or (is_same(a,g.castle.main) and g.cd("broken"))
 	var flash=g.cd("flash") if is_same(a,g.castle.main) else a.flash
+	if not stunned: regalia(g,a,p,c,u)
 	if stunned:
 		k=5 if lady else 0
 		lean=-.22*face
@@ -144,6 +321,7 @@ func fighter(g,a):
 			shard(g,p+Vector2(cos(theta)*38.,sin(theta)*9.-89.),theta,9.,g.GOLD)
 	elif a.state=="enter":
 		portal(g,p,u,c,116. if lady else 98.)
+		window(g,a,p,c,u)
 		if u<=.185: return
 		if lady: k=3
 		etch=true
@@ -153,12 +331,6 @@ func fighter(g,a):
 		k=1
 		lean-=face*.17*sin(u*PI*.9)
 		if id==C.RAPIER: lean+=lean_to(face,a.angle)*.4
-		var r=117.-u*59.
-		for j in 5:
-			var theta=TAU*j/5.+2.1*u
-			var d=Vector2.from_angle(theta)
-			shard(g,p+d*r,theta,5.+7.*u,Color(c,.4+.6*u))
-			g.ring(p,r,Color(c,.19+.39*u),1.6,theta+.15,theta+.82)
 		g.plasma(4,p+Vector2(face*46.,-27.),142.*u,88.*u,Color(c,u*.78))
 	elif a.state=="dash":
 		k=2

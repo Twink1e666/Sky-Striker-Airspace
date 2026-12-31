@@ -162,12 +162,15 @@ func _draw():
 		var a=1.-court.arrival/1.55
 		var c=Court.HUES[court.king.unit]
 		var alpha=minf(1.,court.arrival*4.)
-		box(0,280,1440,208,Color("0a0719",alpha*.85))
-		ln(0,280,1440,280,Color(c,alpha),2.)
-		ln(0,488,1440,488,Color(c,alpha),2.)
-		mid(720,332,"M  ∀  L  I  C  E     /     "+("HARD" if court.hard else "EASY"),19,Color(GILT,alpha))
-		mid(720+125.*pow(1.-a,6.),399,"码丽丝   ·   镜中奇境",46,Color(WHITE,alpha),760)
-		mid(720,455,"红棋免疫近战     ◆     白棋免疫远程     ◆     优先击破兵卒",20,Color(c,alpha),750)
+		var x=114.-153.*pow(1.-a,4.)
+		draw_set_transform(Vector2(x,0))
+		poly([-148,275,670,275,592,491,-148,491],Color("0d091e",alpha*.89))
+		ln(-148,275,670,275,Color(c,.81*alpha),2.)
+		ln(592,491,670,275,Color(GILT,alpha),2.)
+		label(6,327,"M  ∀  L  I  C  E     /     "+("HARD" if court.hard else "EASY"),19,Color(GILT,alpha))
+		label(4,399,"码丽丝   ·   镜中奇境",44,Color(WHITE,alpha))
+		label(6,454,"红棋免疫近战   ◆   白棋免疫远程   ◆   优先击破兵卒",18,Color(c,alpha))
+		reset_view()
 
 func intro():
 	if not court:
@@ -376,6 +379,91 @@ func token(at,id,angle,k,c):
 			ln(0,21,0,30,c,3)
 	reset_view()
 
+# The back of every card bears the same gold wirework. The face turns
+# edge-on at the release, before the next suit is exposed.
+func foil_card(p,id,roll,flip,size,alpha):
+	if size<.04 or alpha<.02: return
+	var c=Court.HUES[id]
+	var w=cos(flip*PI)
+	draw_set_transform(p,roll,Vector2(maxf(absf(w),.046),1.)*size)
+	for j in 3:
+		var r=Rect2(-40.+3*j,-60.+3*j,80.-6*j,120.-6*j)
+		draw_rect(r,Color([Color("140d2b"),GILT,c][j],alpha),j==0,1.5 if j else -1.)
+	for side in [-1,1]:
+		suit(Vector2(24,41)*side,6,id,Color(GILT,alpha))
+	if w>0:
+		suit(Vector2.ZERO,21.,id,Color(c,alpha))
+		ring(Vector2.ZERO,28.,Color(GILT,.7*alpha),1.3)
+	else:
+		for i in [-1,1]:
+			draw_set_transform(p,roll+i*.54,Vector2(maxf(absf(w),.046),1.)*size)
+			draw_rect(Rect2(-17,-28,34,56),Color(GILT,alpha),false,1.6)
+		suit(Vector2.ZERO,11.,id,Color(GILT,alpha))
+	reset_view()
+	if absf(w)<.23: gleam(p,58.*size,c,alpha*(1.-absf(w)/.23))
+
+func royal_hand(p,id,old,u):
+	var reveal=sin(PI*u)
+	if reveal<.01: return
+	for j in 7:
+		var k=clampf((u-j*.024)*1.18,0.,1.)
+		var theta=(j-3)*.61+1.3*(1.-k)
+		var d=Vector2.from_angle(theta-1.57)
+		var point=p+d*(73.+119.*sin(k*PI))
+		foil_card(point,old if k<.43 else id,theta,1.-k*1.25,.92,clampf(sin(PI*k)*.92,0.,1.))
+	for side in [-1,1]:
+		var d=Vector2(side,.13).normalized()
+		tracer(p+d*(139.+254.*u),p+d*62.,74.,Color(Court.HUES[id],reveal*.72))
+
+func gambit(a,p,u):
+	var id=a.unit
+	var c=Court.HUES[id]
+	var d=a.aim
+	var n=d.orthogonal()
+	if a.mode=="tell":
+		match id:
+			Court.RED:
+				# Three ratcheting pincers, all pulled to a single point.
+				for i in [-1,0,1]:
+					var v=d.rotated(i*(1.22-.88*u))
+					var at=p+v*(135.-36.*u)
+					var path=PackedVector2Array([at+v.orthogonal()*17.-v*14.,at+v*17.,at-v.orthogonal()*17.-v*14.])
+					draw_polyline(path,Color(c,u),4.,true)
+					draw_line(at-v*9.,p-v*117.,Color(c,u*.51),1.4,true)
+					suit(at,8.,id,Color(GILT,u))
+			Court.WHITE:
+				for side in [-1,1]:
+					var at=p+n*side*(131.-47.*u)
+					draw_line(at-d*68.,at+d*68.,Color(ICE,.71*u),1.4,true)
+					for i in [-1,0,1]:
+						var q=at+d*51*i
+						feather(q,d.rotated(side*1.21),53.,11.,Color(c,.92*u))
+			Court.HEART:
+				for i in 5:
+					var angle=(i-2)*.33
+					var at=p+Vector2.from_angle(angle-PI*.5)*(153.-24.*u)
+					foil_card(at,id,angle,1.-u,.5,u)
+			Court.RABBIT:
+				feather(p+Vector2.from_angle(-PI*.5+TAU*u)*97.,Vector2.from_angle(-PI*.5+TAU*u),51.,5,Color(GILT,.91))
+			Court.CAT:
+				for j in 6:
+					var width=33.+13.*sin(j*7.+u*9.)
+					var q=p+Vector2((83.+24.*sin(floor(u*11.)+j))*(1 if j%2 else -1),j*19.-55.)
+					draw_line(q,q+d*width,Color(GILT,.61*u),3.)
+			Court.MOUSE:
+				for i in 3:
+					var path=PackedVector2Array()
+					for j in 13:
+						path.append(p+Vector2(-45.+i*44.+sin(j*.65+u*8.)*11.,-j*8.-31.))
+					draw_polyline(path,Color(GILT,u*.61),2.,true)
+			Court.HARE:
+				for j in [-1,1]: tracer(p-d*75.+n*109.*j,p+d*71.,29.,Color(c,u))
+	elif a.mode=="cast" and a.dash:
+		tracer(a.from,p,105.,Color(c,.89))
+		for j in 4:
+			var q=a.from.lerp(p,(j+.51)/4.)
+			foil_card(q,id,.25+j*.61,u+.21*j,.36,.69*sin(PI*u))
+
 func court_piece(a,minor):
 	var id=a.unit
 	var c=Court.HUES[id]
@@ -384,6 +472,12 @@ func court_piece(a,minor):
 	var u=clampf(1.-a.left/a.span,0.,1.)
 	var k=1. if not minor else smoothstep(.08,.46,a.age)
 	var at=a.p+Vector2(0,4.*sin(t*3.+id))
+	if not minor and court.arrival>0.:
+		var enter=1.-court.arrival/1.55
+		royal_hand(at,id,1-id,enter)
+		draw_deal(at,id,enter,a.face)
+		k=smoothstep(.21,.72,enter)
+		if k<.021: return
 	if minor and a.age<.59: draw_deal(at,id,a.age/.59,a.face)
 	var bank=clampf(a.drift.y*.0003,-.31,.31)*-a.face+.042*sin(t*3.+id)
 	if id==Court.RABBIT: bank+=.12*a.face*sin(a.age*8.61)
@@ -399,6 +493,7 @@ func court_piece(a,minor):
 		var v=1.-court.switch_left/(2.55 if phase==2 else 1.47)
 		var spin=smoothstep(0.,.67,v)
 		var old=court.previous
+		royal_hand(at,id,old,v)
 		for i in 8:
 			var theta=i*TAU/8.+spin*PI
 			var loc=at+Vector2.from_angle(theta)*(64.+124.*sin(v*PI))
@@ -409,6 +504,7 @@ func court_piece(a,minor):
 		plasma(4,at,390,390,Color(c,.8*sin(PI*v)))
 		plasma(4,at,882,104,Color(c,.94*sin(PI*v)))
 		if phase==2: coronation(at,v)
+	if not dazed: gambit(a,at,u)
 	if tell and a.dash:
 		draw_line(a.from,a.goal,Color(c,.19),91.,true)
 		draw_dashed_line(a.from,a.goal,c,2.,15.)
@@ -506,6 +602,9 @@ func dissolve_crown():
 	var who=court.king
 	var at=who.p
 	var rise=smoothstep(.08,.81,k)
+	for i in 9:
+		var q=at+Vector2.from_angle(i*TAU/9.-k)*pow(k,.8)*(249.+i*29.)+Vector2(0,168.*k*k)
+		foil_card(q,id,k*4.+i*.9,k*2.+i*.21,.94-.39*k,glow)
 	for side in [-1,1]:
 		var color=c if side<0 else Color("77eaff")
 		sprite_piece(id,0,at+Vector2(side*rise*82.,-rise*51.),who.face,side*rise*.65,1.-rise*.67,Color(color,.69*(1.-rise)))
@@ -558,7 +657,7 @@ func ace_hud():
 	else: mid(898,759,("HARD   " if court.hard else "EASY   ")+"0%d"%phase,15,ICE,156)
 	bar(977,747,192,8,cd("broken")/break_duration() if cd("broken") else stagger/BREAK_LIMIT,GILT)
 	mid(1231,759,"%.1f %%"%(100*boss_hp/court.max_life),19)
-	bar(166,766,1108,13,boss_hp/court.max_life,c)
+	boss_meter(166,766,1108,13,boss_hp/court.max_life,c,court.max_life)
 	for j in range(court.waves,Court.SUMMON.size()):
 		box(166+1108*Court.SUMMON[j],765,3,15,GILT)
 	if phase==1: box(166+1108*Court.CORONATION,765,3,15,WHITE)
@@ -579,7 +678,8 @@ func card_soldier(m):
 			draw_dashed_line(m.p,m.p+axis*794.,Color(c,.6),1.5,10)
 		ring(m.p,50.-7.*k,c,2.,-PI/2,TAU*k-PI/2)
 	var beat=sin(m.age*7.)
-	draw_set_transform(m.p,.095*beat if not tell else -.14*k,Vector2(1.-.09*absf(beat),1))
+	var fold=smoothstep(0.,.46,m.age)
+	draw_set_transform(m.p,.095*beat-(1.-fold)*.57 if not tell else -.14*k,Vector2((1.-.09*absf(beat))*maxf(.04,absf(cos(fold*PI))),1))
 	for side in [-1,1]:
 		var x=side*13
 		ln(x,22,x-3*side,37+4*beat*side,GILT,5)

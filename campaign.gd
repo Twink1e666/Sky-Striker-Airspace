@@ -340,7 +340,6 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 		for s in shots: s.age=10.
 		effects.clear()
 		enter_zeke(false)
-		streak=0.
 		burst_damage=0.
 		timers.note=0.
 		z_intro=0.
@@ -440,6 +439,11 @@ func formation(i):
 		5: return q+Vector2(479*sin(a+.64*u),205*sin(a*2+1.28*u))
 	return q+Vector2(dir*(278+129*sin(.67*u)),191*sin(a+dir*u*.82))
 
+func split_fan_angle(m,j):
+	var spread=.095+j*.14
+	if chapter==3: spread+=.16*sin(t*2.+m.slot)
+	return spread
+
 func fire_pattern(m):
 	# Distinct chapter volleys reuse the usual ownership, graze and jam rules.
 	if run_kind!="story" or arena!=Arena.SWARM:
@@ -451,8 +455,7 @@ func fire_pattern(m):
 		m.fire=3.25
 		for side in [-1,1]:
 			for j in 4:
-				var spread=.095+j*.14
-				if chapter==3: spread+=.16*sin(t*2.+m.slot)
+				var spread=split_fan_angle(m,j)
 				pellet(m.p,axis.rotated(spread*side),204+27*j,LOW,1 if side<0 else 0,m)
 		return
 	if m.role=="bloom" and chapter in [2,4,6]:
@@ -584,7 +587,7 @@ func hazard_step(dt):
 		var point=h.from if h.kind=="seed" else Geometry2D.get_closest_point_to_segment(pos,h.from,h.to)
 		if pos.distance_to(point)<h.r:
 			h.hit=true
-			hurt(h.damage,true,130)
+			hurt(h.damage,true,130,null,h.from-pos)
 	hazards=hazards.filter(func(h):return h.life>0)
 
 func bouquet(at,axis,count,spacing,speed,style):

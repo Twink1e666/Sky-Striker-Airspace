@@ -1,5 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
+uniform int sector = 0;
+uniform float transit = 0.;
 uniform float clock = 0.0;
 varying vec4 ink;
 // Procedural strips use X offsets of 2,4,...; native sprites retain the regular 0..1 UVs.
@@ -18,8 +20,18 @@ float turbulence(vec2 p){
 	return noise(p)*0.57+noise(p*2.17-3.0)*0.29+noise(p*4.6)*0.14;
 }
 #include "res://deployment.gdshaderinc"
+#include "res://atmosphere.gdshaderinc"
 void fragment(){
-	if(UV.x>=67.9){
+	if(UV.x>=71.9){
+		// Tail at x=0, head at x=1. Used for turbines, plasma wakes and sweeping blades.
+		vec2 v=UV-vec2(72.,.5);
+		float grain=noise(vec2(6.*v.x-clock*11.,v.y*30.));
+		float d=abs(v.y+.12*(grain-.5)*(1.-v.x))/max(.025,v.x);
+		float mask=smoothstep(0.,.7,v.x)*(1.-smoothstep(.85,1.,v.x));
+		COLOR=vec4(mix(ink.rgb,vec3(1.),.88*exp(-30.*d)),ink.a*mask*(exp(-6.*d)*(.6+grain)+exp(-44.*d)));
+	}else if(UV.x>=69.9){
+		COLOR=skyline(UV-vec2(70.,0.),ink,transit);
+	}else if(UV.x>=67.9){
 		// Parting doors. The arch of light follows the silver tracery.
 		vec2 uv=UV-vec2(68.,0.);
 		float y=abs(uv.y-.38);

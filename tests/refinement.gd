@@ -149,12 +149,68 @@ func battery():
 	g.jam(false)
 	check(g.cd("jam_break") and g.hazards.is_empty(),"interrupt before convergence")
 
+func impact_feedback():
+	g.prepare()
+	g.roze_selected=false
+	g.zero_selected=false
+	g.start_pearl(g.Tide.REINO)
+	g.timers.clear()
+	var at=g.pos
+	g.projectile("heavy",at-Vector2(23.,0.),Vector2(900.,0.),230.)
+	g.update_shots(.025)
+	check(g.wound_axis==Vector2.LEFT and g.wound>0 and g.kick_vector.x>0.,"projectile bearing wins over boss position")
+	check(g.pos==at and g.hitstop>0. and g.hitstop<.05,"brief impact does not displace the hitbox")
+	var before=g.t
+	g._process(.01)
+	check(g.t==before and g.position.length()<=9.,"world held and camera movement bounded")
+	key(KEY_TAB)
+	key(KEY_RIGHT)
+	check(g.screen=="pause" and g.guide_page==1,"keyboard guide page")
+	click(g.GUIDE_TABS[0].get_center())
+	check(g.guide_page==0,"pointer guide page")
+	click(g.RESUME.get_center())
+	check(g.screen=="fight" and g.t==before,"resume without time jump")
+	g.start_pearl(g.Tide.KIT)
+	g.timers.clear()
+	g.kit.equip(3)
+	g.melee=true
+	g.hurt(100,true,0,null,Vector2.DOWN)
+	check(g.hp==g.MAX_HP and g.cd("hurt") and not g.cd("impact_red"),"full absorption preserves protection without red flash")
+	check(g.effects.any(func(e): return e.kind=="contact" and e.style=="guard" and e.axis==Vector2.DOWN),"absorption sparks on the source side")
+	g.timers.clear()
+	g.effects.clear()
+	g.guarding=true
+	g.timers.parry=.18
+	g.hurt(100)
+	check(g.cd("perfect_guard") and not g.cd("impact_red") and g.effects.any(func(e): return e.kind=="contact" and e.style=="guard"),"perfect block with no damage")
+	g.start_pearl(g.Tide.RUL)
+	g.timers.clear()
+	g.strike(400.,0.,true,null,false,"melee")
+	g.strike(100.,0.,true,null,false,"melee")
+	g.strike(180.,0.,true,null,false,"gun")
+	g.strike(60.,0.,true,null,false,"gun")
+	var numbers=g.effects.filter(func(e): return e.kind=="number")
+	check(numbers.size()==2 and absf(numbers[0].p.x-numbers[1].p.x)>110.,"separate melee and ranged readouts")
+	check(numbers[0].r==roundi(g.summary.melee),"burst display reflects resistance")
+	check(numbers[1].r==roundi(g.summary.gun),"last bullet counted even if firing stops")
+	g.apply_stagger(g.BREAK_LIMIT)
+	check(g.effects.any(func(e): return e.kind=="fracture") and g.cd("broken"),"break feedback")
+	g.prepare()
+	check(not g.hitstop and not g.effects and not g.cd("impulse") and not g.cd("impact_red"),"feedback cleared on restart")
+	g.audio.muted=false
+	g.audio.cue("thud")
+	var clip=g.audio.synthesized.thud
+	check(clip.get_length()>.1 and g.audio.voices[g.audio.cursor-1].stream==clip,"heavy layer playback")
+	g.audio.muted=true
+	check(g.audio.voices.all(func(p): return not p.playing),"heavy layer honors mute")
+
 func run():
 	seed(482)
 	fresh()
 	controls_and_wheel()
 	health_and_damage()
 	battery()
+	impact_feedback()
 	g.free()
 	print("REFINEMENT ",checks," failures ",failures)
 	quit(int(failures>0))

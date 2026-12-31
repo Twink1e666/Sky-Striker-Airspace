@@ -192,6 +192,88 @@ func abyss(g,p,c,s,u,alpha,evolved):
 		g.draw_colored_polygon(PackedVector2Array([tip-fwd*5.,tip+v*7.,tip+fwd*22.,tip-v*7.]),Color(c,alpha))
 		glint(g,tip+fwd*14.,9.*s,c,alpha)
 
+# A current folds around the body on the wind-up and flows out along the
+# locked vector. The tip follows the real swimmer throughout a dash.
+func undertow(g,a,p,c,r,k):
+	var wind=a.state=="tell"
+	var fade=k if wind else 1.-k
+	var d=a.axis
+	var n=d.orthogonal()
+	var id=a.id
+	var s=r/110.
+	if fade<.012: return
+	if a.state=="dash":
+		for side in [-1,1]:
+			var wake=PackedVector2Array()
+			for i in 19:
+				var f=i/18.
+				var q=p.lerp(a.from,f)+n*side*(18.+29.*f+sin(f*8.+k*9.)*7.)
+				wake.append(q)
+				if i%4==2:
+					g.ring(q,2.+5.*f,Color(GLASS,fade*.74),1.2)
+			g.draw_polyline(wake,Color(c,fade*.31),12.,true)
+			g.draw_polyline(wake,Color(GLASS,fade*.83),1.8,true)
+		return
+	var opacity=smoothstep(0.,.8,fade)*(.63 if a.minor else .87)
+	var beat=a.age
+	match id:
+		Tide.MER:
+			# Hammer bubbles roll up the haft and coalesce at its head.
+			for i in 7:
+				var u=fposmod(i/7.+beat*.63,1.)
+				var q=p+d*(u-.28)*r*1.7+n*sin(u*TAU+i)*r*(1.-u)
+				pearl(g,q,(6.+6.*u)*s,c,opacity)
+			pearl(g,p+d*87.*s,24.*s,c,opacity)
+		Tide.SIR:
+			# A plucked five-line staff. Each resonance follows the blade.
+			for j in range(-2,3):
+				var wave=PackedVector2Array()
+				for i in 24:
+					var f=i/23.
+					var z=sin(f*PI)*sin(f*TAU-beat*8.+j*.52)
+					wave.append(p+d*(f-.5)*r*3.+n*(j*12.+z*38.))
+				g.draw_polyline(wave,Color(c,opacity*.82),1.65,true)
+				glint(g,wave[clampi(int(20.*fade)+j,0,23)],10.,GLASS,opacity)
+		Tide.HAV,Tide.RED_FIN:
+			moon_blades(g,p,c,s,.19+.53*fade,opacity,id==Tide.RED_FIN)
+		Tide.REINO,Tide.KALEIDO:
+			abyss(g,p,c,s*(.72+.29*fade),.24+.58*fade,opacity,id==Tide.KALEIDO)
+		Tide.KIT:
+			veil(g,p,s,.19+.66*fade,opacity*.74)
+			for j in 7:
+				var theta=-PI*.5+(j-3)*.39
+				var at=p+Vector2.from_angle(theta)*r*(1.04+.16*sin(j+beat*4.))
+				pearl(g,at,(6.+3.*cos(j))*s,c,opacity)
+		Tide.RUL:
+			# Rose window of seven sword points, bright on the inside only.
+			for j in range(-3,4):
+				var theta=-PI*.5+j*.425
+				var axis=Vector2.from_angle(theta)
+				var at=p+axis*r*(.97+.45*fade-.054*absf(j))
+				g.feather(at,axis,(96.-10.*abs(j))*s,8.*s,Color(c,opacity))
+				g.feather(at-axis*18.,axis.orthogonal(),34.*s,3.*s,Color(GLASS,opacity))
+				glint(g,at-axis*18.,12.*s,c,opacity)
+				if j<3: g.ring(p,r*1.14,Color(GLASS,.57*opacity),1.7,theta,theta+.425)
+
+func awakening(g,a,p,u,c):
+	# Carry both colours through the handoff instead of fading one boss out
+	# before its awakened body has a silhouette.
+	var old=Tide.TINT[a.id-3]
+	var k=smoothstep(.04,.81,u)
+	var opacity=sin(k*PI)
+	if opacity<.015: return
+	for side in [-1,1]:
+		var trail=PackedVector2Array()
+		for i in 26:
+			var v=i/25.
+			var z=clampf(k-.32*(1.-v),0.,1.)
+			var at=p+Vector2(side*sin(PI*z)*221.*cos(z*TAU),165.-333.*z)
+			trail.append(at)
+			if i%6==1: pearl(g,at,3.+6.*v,old.lerp(c,z),opacity)
+		g.draw_polyline(trail,Color(old.lerp(c,k),opacity*.32),13.,true)
+		g.draw_polyline(trail,Color(LIGHT,opacity*.88),1.75,true)
+		glint(g,trail[-1],32.,c,opacity)
+
 func arrive(g,a,p,c,size):
 	var u=clampf(a.born/a.birth,0.,1.)
 	var wake=sin(PI*u)
@@ -199,6 +281,7 @@ func arrive(g,a,p,c,size):
 	var opening=smoothstep(.06,.43,u)*(1.-smoothstep(.57,.91,u))
 	var s=size/.39
 	var minor=a.minor
+	if a.id in [Tide.KALEIDO,Tide.RUL]: awakening(g,a,p,u,c)
 	var ledge=p+Vector2.DOWN*67.*s
 	var pool=(.21+smoothstep(0.,.43,u))*(1.-smoothstep(.51,1.,u))
 	g.plasma(31,ledge,s*278.*pool,s*68.*pool,Color(c,wake))
@@ -265,6 +348,10 @@ func leave(g,a,u,broken=false,finale=false):
 		var alpha=smoothstep(0.,.17,t)*(1.-smoothstep(.59,1.,t))
 		fry(g,q,Vector2(d.x,d.y*1.7*pow(t,.7)).angle(),(.47+.14*(j%5))*s,c,u*18.+z,alpha)
 	if finale:
+		if id in [Tide.REINO,Tide.KALEIDO]:
+			abyss(g,at,c,s,1.-u,sin(u*PI)*.79,id==Tide.KALEIDO)
+		elif id in [Tide.KIT,Tide.RUL]:
+			scallop(g,at,c,s,.07+.97*(1.-u),sin(u*PI)*.69,id==Tide.RUL)
 		var lift=smoothstep(.26,.97,u)
 		var seed_at=at+Vector2.UP*lift*137.
 		var alpha=sin(PI*lift)

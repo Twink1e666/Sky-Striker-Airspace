@@ -217,13 +217,13 @@ func cut_contact():
 func enemy_damage(base,emitter=null):
 	return base if lesson>=0 else super(base,emitter)
 
-func hurt(dmg,blockable=true,push=220,emitter=null):
+func hurt(dmg,blockable=true,push=220,emitter=null,bearing=Vector2.ZERO):
 	if lesson<0:
-		super(dmg,blockable,push,emitter)
+		super(dmg,blockable,push,emitter,bearing)
 		return
 	if cd("hurt")>0: return
 	var was_dashing=cd("dash")>0 and cd("inv")>0
-	super(minf(24,dmg),blockable,push,emitter)
+	super(minf(24,dmg),blockable,push,emitter,bearing)
 	if lesson==4:
 		successes=0
 		shot_answer=true
@@ -336,4 +336,3 @@ func encounter(dt,rushing,firing,pulsing,returning_fire):
 				else:
 					boss_hp=600
 					say("还需"+("切换一次机甲" if summary.swaps==0 else "打出一张手牌"))
-

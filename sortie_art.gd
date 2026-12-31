@@ -1,4 +1,4 @@
-extends "res://campaign.gd"
+extends "res://stage_lights.gd"
 
 const VISOR=preload("res://art/story/visor.png")
 const JADE_SHEET=preload("res://art/story/jade.png")
@@ -54,6 +54,7 @@ func paint_pilot(a):
 	var lean=.045*sin(t*3.4)
 	var tint=WHITE
 	var p=a.p+Vector2(0,4.*sin(t*4.1+a.id))
+	if not a.stun and (a!=pilot or not cd("broken")): pilot_blades(a,p,clampf(k,0.,1.),hue)
 	if a.fury:
 		plasma(4,p,223,256,Color(hue,.39+.1*sin(13.*t)))
 		for i in 3:
@@ -135,6 +136,7 @@ func spectra_world():
 	var k=1.-pilot.left/pilot.span
 	var charge=k if pilot.state=="wind" else (.9*(1.-k) if pilot.state=="volley" else 0.)
 	var center=boss+Vector2(525*smoothstep(.33,1.,intro),death*death*260.)
+	spectra_lens(center,1.-gate_time/gate_length if gate_time>0 else 0.,death,charge)
 	var core=TONES[6]
 	var tint=Color(1.7,1.3,1.5) if cd("flash") else WHITE
 	tint.a=1.-smoothstep(.42,.84,death)
@@ -216,7 +218,7 @@ func spectra_world():
 			var at=center+Vector2.from_angle(i*2.4)*(95+(i%5)*42)*f
 			plasma(5,at,245*f,245*f,Color(core,1.-f))
 			plasma(4,at,423,87,Color(GOLD,1.-f))
-		plasma(4,center,2280,1240,Color(WHITE,pow(sin(PI*death),4.)))
+		plasma(4,center,1600,840,Color(WHITE,.84*pow(sin(PI*death),6.)))
 
 func ally_pass(k):
 	var at=Vector2(1430.-k*1140.,181.+sin(PI*k)*220.)
@@ -258,6 +260,7 @@ func draw_hazard(h):
 		eclipse_warning(h,k,live)
 		return
 	if h.kind=="seed":
+		camellia_bud(h.from,h.r,c,k,t+h.wait,.63 if not live else 1.)
 		disc(h.from,h.r,Color(c,.17))
 		ring(h.from,h.r,Color(c,.76),2.)
 		ring(h.from,h.r*(1.-k),WHITE,2.5)
@@ -314,20 +317,100 @@ func draw_hazard(h):
 		reset_view()
 
 func landscape(now):
-	if run_kind and chapter==Stage.SPECTRA and screen in ["fight","pause","lose","win"]:
-		backdrop(SPEC_ART,44,Color("c733ac") if phase<3 else Color("ff4935"))
+	if not run_kind or screen not in ["fight","pause","lose","win"]:
+		super(now)
 		return
-	super(now)
-	if not run_kind: return
-	var dye=["091a3b00","68204136","64251b44","250d4b7e","04333273","180b397d"]
-	if chapter<dye.size(): box(-15,-15,1470,840,Color(dye[chapter]))
-	if chapter>=Stage.AZALEA:
-		# Distant navigation lights descend past the launch shaft.
-		for j in 22:
-			var x=29+fposmod(j*383.,1410.)
-			var y=fposmod(43.+now*(24.+j%4*18.)+j*161.,945.)-100.
-			box(x,y,1,46+11*(j%4),Color(TONES[chapter],.19))
-			plasma(4,Vector2(x,y),19,47,Color(TONES[chapter],.46))
+	if chapter==Stage.SPECTRA:
+		backdrop(SPEC_ART,44,Color("c733ac") if phase<3 else Color("ff4935"))
+	else:
+		super(route_clock+maxf(0.,now-t))
+	route_depth(now)
+
+func make_contact():
+	var k=clampf(1.-gate_time/gate_length,0.,1.)
+	var settle=smoothstep(.035,.68,k)
+	var brake=1.-settle
+	var pulse=sin(PI*k)
+	var hue=TONES[chapter]
+	var at=boss
+	match chapter:
+		Stage.ROZE:
+			var q=boss+Vector2(576,-284)
+			at=q.lerp(boss,smoothstep(.075,.44,k))+Vector2(-58,37)*sin(PI*smoothstep(.2,.76,k))
+			for j in 3:
+				var p=at+Vector2(0,(j-1)*16)
+				tracer(q+Vector2(0,54*j),p,42,Color(hue,pulse))
+			petal_flight(at,Vector2(-1,.32).normalized(),hue,k,413.,24)
+			ace_sprite(chapter,at,Vector2(-1,brake*.49).normalized(),2 if k<.42 else (3 if k<.65 else 0),-.21*brake,WHITE)
+			gleam(at+Vector2(-79,18),97,hue,maxf(0.,1.-absf(.45-k)*6.))
+		Stage.CAMELLIA:
+			at+=Vector2(45.*brake,-279.*brake)
+			camellia_bud(at,245.,hue,1.-settle,k*1.18,pulse*.95)
+			for i in 8:
+				var d=Vector2.from_angle(i*TAU/8.+k*1.18)
+				tracer(at+d*344.,at+d*(92.+151.*brake),59,Color(hue,pulse))
+			ace_sprite(chapter,at,Vector2.LEFT,4 if k<.55 else 0,.17*brake,WHITE)
+			gleam(at+Vector2(-53,-11),87.,hue,pulse)
+		Stage.PAIR:
+			var q=partner.p+Vector2(364,553)*brake
+			at=pilot.p+Vector2(469,-641)*brake
+			linked_axes(q,at,k,pulse)
+			for a in [partner,pilot]:
+				var v=q if a==partner else at
+				var offset=Vector2(351.,407. if a==partner else -407.)
+				tracer(v+offset,v,104.,Color(TONES[a.id],pulse))
+				ace_sprite(a.id,v,Vector2(-1,-signf(offset.y)*brake).normalized(),2 if k<.54 else 0,-.21*brake,WHITE)
+				gleam(v,104.,TONES[a.id],maxf(0.,1.-absf(.43-k)*7.))
+		Stage.AZALEA:
+			# The actual approach starts at az_origin after this lock releases.
+			var coil=1.-smoothstep(.76,1.,k)
+			at+=Vector2(-321.,101.)*coil+Vector2(398.,-386.)*brake
+			for side in [-1,1]:
+				var offset=Vector2(4.,side*21.)
+				tracer(at+Vector2(308.,-118.+side*49.),at+offset,49.,Color(AZ_VIOLET,pulse))
+			iris_plates(at,k,AZ_VIOLET)
+			az_figure(at,az_aim,1,-.18,.6,0.,0.,1.,Color(WHITE,settle))
+		Stage.ZEKE:
+			if not enraged:
+				at+=Vector2(126,-541)*brake
+			else:
+				var tear=smoothstep(.32,.68,k)
+				for side in [-1,1]:
+					var q=at+Vector2(-625,side*442)
+					var end=at.lerp(q,tear)
+					tensile_chain(end,q,GOLD,pulse)
+					gleam(end,72.,RED,pulse)
+				at+=Vector2(sin(k*89.)*12,cos(k*116.)*8)*pulse
+			steel_wings(at,k,enraged)
+			zeke_sprite(at,z_axis,mode,WHITE,brake*.44+.16*pulse)
+			if enraged: gleam(at,154.,RED,.52*pulse*pulse)
+		Stage.HAMP:
+			at+=Vector2(493*brake,-127*brake+48*pulse)
+			for side in [-1,1]:
+				var q=at+Vector2(111.,side*69.)
+				tracer(q+Vector2(491,side*70.),q,138.,Color(GOLD,.86))
+				var socket=at+Vector2(-54,side*133)
+				draw_set_transform(socket+Vector2(41,side*395)*brake,brake*side*.63)
+				part(4,Vector2.ZERO,202.,Color(WHITE,1.-smoothstep(.50,.71,k)))
+				reset_view()
+			draw_hamp(at,-.23*brake+.087*pulse,.369,WHITE)
+			heavy_vents(at,k,GOLD)
+
+func broken_link():
+	if not departed: return
+	var elapsed=t-departed.at+(1.24-finale if screen=="win" else 0.)
+	var k=clampf(elapsed/.78,0.,1.)
+	if k>=1.: return
+	var a=departed.p
+	var b=departed.end
+	var c=TONES[departed.id]
+	for side in [a,b]:
+		var q=side.lerp((a+b)*.5,pow(1.-k,3.))
+		draw_line(side,q,Color(c,.86*(1.-k)),2.3,true)
+		gleam(q,49,c,1.-k)
+	var p=a+Vector2(51*k,201*k*k)
+	ace_sprite(departed.id,p,departed.axis,5,.51*k,Color(WHITE,1.-smoothstep(.12,.8,k)))
+	petal_flight(p,Vector2.DOWN,c,k,169.,9,true)
 
 func ace_world():
 	if chapter==Stage.SPECTRA:
@@ -338,14 +421,28 @@ func ace_world():
 		var k=1.-finale/1.24
 		var away=Vector2(1 if boss.x>720 else -1,-.66).normalized()
 		var at=boss+away*k*k*1160
-		ace_sprite(pilot.id,at,away,5 if k<.27 else 2,-.12,Color(WHITE,1.-smoothstep(.45,.93,k)))
+		if pilot.id==Stage.ROZE:
+			petal_flight(boss,-away,TONES[0],k,323.,24)
+			tracer(boss,at,91,Color(TONES[0],sin(k*PI)))
+		else:
+			if chapter==Stage.PAIR: broken_link()
+			var c=TONES[pilot.id]
+			at=boss+Vector2(77.*k,483.*k*k)
+			away=pilot.axis
+			if pilot.id==Stage.CAMELLIA:
+				camellia_bud(boss,89.+158.*k,c,k,k*1.39,sin(k*PI))
+			else: iris_plates(boss,k,c,true)
+			petal_flight(boss,Vector2.DOWN,c,k,319.,21,true)
+		ace_sprite(pilot.id,at,away,5 if k<.27 or pilot.id!=Stage.ROZE else 2,-.12,Color(WHITE,1.-smoothstep(.45,.93,k)))
 		plasma(4,at,221,71,Color(TONES[pilot.id],1.-k))
 		return
 	else:
+		if chapter==Stage.PAIR: broken_link()
 		for e in echoes: ace_sprite(e.id,e.p,e.axis,2,0.,Color(TONES[e.id],e.life*2.))
 		if partner:
 			var synced=pilot.move=="合击" and pilot.state=="wind"
-			draw_dashed_line(pilot.p,partner.p,Color(WHITE,.63 if synced else .15),2.,10.)
+			if synced: linked_axes(pilot.p,partner.p,1.-pilot.left/pilot.span,.97)
+			else: draw_dashed_line(pilot.p,partner.p,Color(WHITE,.15),2.,10.)
 			paint_pilot(partner)
 		paint_pilot(pilot)
 	if screen!="win":
@@ -364,6 +461,8 @@ func ace_world():
 					arrow(x+69,y,-1,MINT)
 
 func zeke_world():
+	if screen!="win": steel_combat()
+	elif finale>0: steel_wings(boss,1.-finale/1.24,true)
 	if enraged and screen!="win":
 		box(0,0,1440,810,Color("4509283b"))
 		for j in 3:
@@ -401,7 +500,7 @@ func ace_bar(x,w,a,ratio):
 	panel(x,729,w,63,PANEL,tint)
 	label(x+17,756,"终极闪术兵器 · 斯佩克特拉" if a.id==Stage.SPECTRA else TARGETS[a.id],19)
 	if core_seals:
-		label(x+285,756,"需要先击毁斯佩克特拉能量无人机才能解开护盾造成伤害",17,SEAL_TINT)
+		label(x+285,756,"先击毁能量无人机，解除护盾",17,SEAL_TINT)
 		label(x+756,756,"剩余 ×%d"%core_seals.size(),17,WHITE)
 	elif w>700:
 		if chapter==Stage.SPECTRA: label(x+287,756,"双座联动    /    0%d"%phase,16,AZ_VIOLET)
@@ -415,7 +514,10 @@ func ace_bar(x,w,a,ratio):
 	if cd("broken") and a==pilot: label(move_x,756,"失衡",16,GOLD)
 	elif a.state in ["wind","volley","rush"]: label(move_x,756,MANEUVERS.get(a.move,""),17,tint)
 	label(x+w-97,757,"%.1f %%"%(100.*ratio),18)
-	bar(x+17,768,w-34,12,ratio,Color("6484ac") if core_seals else tint)
+	if a==pilot:
+		var top=WING_HP if a.id==Stage.AZALEA else ACE_HP[chapter]
+		boss_meter(x+17,768,w-34,12,ratio,Color("6484ac") if core_seals else tint,top)
+	else: bar(x+17,768,w-34,12,ratio,tint)
 	if chapter==Stage.PAIR and not a.fury: box(x+w*.5-2,765,4,18,WHITE)
 	for j in range(1,10): box(x+16+(w-34)*.1*j,768,2,12,Color("431525a8"))
 
@@ -428,6 +530,46 @@ func ace_hud():
 		var top=WING_HP if pilot.id==Stage.AZALEA else ACE_HP[chapter]
 		ace_bar(144,1152,pilot,boss_hp/top)
 
+# The entry plate uses the same silhouette as the pilot's signature cast.
+func squadron_seal(p,c,u,progress):
+	if u<.01: return
+	var ink=Color(c,.85*u)
+	var shine=Color(WHITE,.81*u)
+	var spin=.55*(1.-smoothstep(.04,.47,progress))
+	for side in [-1,1]:
+		var theta=.3+side*PI*.5+spin
+		ring(p,53.,Color(c,.44*u),1.5,theta-1.19,theta+1.19)
+		feather(p+Vector2.from_angle(theta+1.27)*53.,Vector2.from_angle(theta+2.84),12.,3.,shine)
+	plasma(4,p,191.,109.,Color(c,.34*u))
+	match chapter:
+		Stage.ROZE:
+			var d=Vector2(.66,-.75).rotated(-spin)
+			feather(p,d,113,5.,ink)
+			feather(p-d*23,d.orthogonal(),42.,4.,shine)
+			for side in [-1,1]:
+				var n=d.orthogonal()*side
+				feather(p+n*19.,d.rotated(side*.29),47.,6.,ink)
+		Stage.ZEKE:
+			for side in [-1,1]:
+				for j in 3:
+					var q=p+Vector2((22.-4.*j)*side,j*13.-8.)
+					feather(q,Vector2(side,-.71-spin).normalized(),57.-j*14.,5.,ink)
+			feather(p,Vector2.DOWN,54.,5.,shine)
+		Stage.HAMP:
+			for j in 3:
+				var q=p+Vector2(0,j*18.-13.)
+				for side in [-1,1]:
+					var n=Vector2(side,-.46-spin)
+					draw_line(q,q+n*(36.-j*5.),ink if j else shine,6.-j,true)
+		Stage.AZALEA:
+			for i in 8:
+				var v=Vector2.from_angle(i*PI*.25+spin)
+				feather(p+v*29.,v.rotated(.63),36.,6.,ink)
+			ring(p,12.,shine,2.)
+		Stage.CAMELLIA:
+			camellia_bud(p,44.,c,.88,spin,u)
+			feather(p,Vector2.UP,22.,6.,shine)
+
 func arrival_banner():
 	var elapsed_gate=gate_length-gate_time
 	var u=smoothstep(0.,.28,elapsed_gate)*smoothstep(0.,.32,gate_time)
@@ -437,6 +579,10 @@ func arrival_banner():
 	if chapter==Stage.SPECTRA:
 		nameplate="终极闪术兵器  ·  斯佩克特拉"
 		caption="SPECTRA    /    TWIN NEURAL LINK"
+		if phase>1:
+			c=Color("d881ff") if phase==2 else Color("ff9461")
+			caption="SPECTRA    /    PHASE 0%d"%phase
+			nameplate="斯佩克特拉  ·  共振" if phase==2 else "斯佩克特拉  ·  日冕超载"
 	elif chapter==Stage.ZEKE and enraged:
 		nameplate="泽克  ·  失控"
 		caption="OVERRIDE    /    神经控制权丧失"
@@ -444,14 +590,29 @@ func arrival_banner():
 		for i in 8:
 			var a=Vector2.from_angle(i*TAU/8.+.14*sin(real_t))
 			draw_line(boss,boss+a*1350,Color(c,.23*u),3.)
-		plasma(4,boss,825*u,772*u,Color(c,.47*u))
+		plasma(4,boss,680*u,506*u,Color(c,.28*u))
 	var dx=112*(1.-u)
-	if chapter in [Stage.SPECTRA,Stage.PAIR] or enraged:
+	var expanded=chapter in [Stage.SPECTRA,Stage.PAIR] or (chapter==Stage.ZEKE and enraged)
+	if expanded:
 		poly([0,0,641,0,437,810,0,810],Color("06102e",u*.75))
 		headline(56,94,"0%d     /     "%(chapter+1)+("FINAL CONTACT" if chapter==6 else "SIGNAL DETECTED"),20,Color(c,u))
 		ln(56,118,523,118,Color(c,u*.58),1.)
-		label(55,753,"单击或按 Enter 跳过",16,Color(ICE,u))
-	if chapter in [Stage.SPECTRA,Stage.PAIR]:
+	else:
+		poly([0,147,330,147,310,201,0,201],Color("06102e",.74*u))
+		label(55-dx,183,"0%d    /    "%(chapter+1)+TITLES[chapter],20,Color(ICE,u))
+	box(44,724,196,44,Color("06102e",.63*u))
+	label(55,753,"单击或按 Enter 跳过",16,Color(ICE,u))
+	if chapter==Stage.SPECTRA and phase>1:
+		# Reveal one lit blade socket per shield drone during redeployment.
+		for i in core_seals.size():
+			var p=Vector2(81.-dx+71.*i,422)
+			var a=u*smoothstep(.12+i*.12,.42+i*.12,elapsed_gate)
+			var v=Vector2.from_angle(-1.15)
+			feather(p,v,85.,15.,Color(c,a))
+			feather(p,v,48.,6.,Color(WHITE,a))
+			gleam(p,55.,c,a*.75)
+		label(55-dx,516,"能量无人机   × %d"%core_seals.size(),20,Color(ICE,u))
+	elif chapter in [Stage.SPECTRA,Stage.PAIR]:
 		story_panel(AZ_CARDS[0],61-dx,229,373,116,18,Vector2(401,118),2.42,u)
 		story_panel(CAM_ART,284-dx,229,373,116,18,Vector2(413,0),2.40,u)
 		for j in 2:
@@ -467,6 +628,9 @@ func arrival_banner():
 	box(55,305,43,3,Color(c,u))
 	label(111,314,caption,17,Color(c,u))
 	label(55,396,nameplate,39,Color(WHITE,u))
+	if not expanded:
+		squadron_seal(Vector2(541,358),c,u,elapsed_gate/gate_length)
+		box(0,432,630.*elapsed_gate/gate_length,3,Color(c,u*.82))
 	reset_view()
 	if gate_text==TARGETS[chapter]: return
 	box(0,640,1440,62,Color("080d24",.86*u))
@@ -569,7 +733,7 @@ func roze_body(at,bank,u,guard,dash,charge):
 		tilt-=.28*enter
 		at.x-=52.*enter*enter
 	var base=pose_basis*Transform2D(tilt,at)
-	var hot=Color("ff9da1") if cd("hurt") and int(t*18)%2 else Color.WHITE
+	var hot=Color("ff9da1") if cd("impact_red") and not wound_guarded and int(t*18)%2 else Color.WHITE
 	var tex=BLACK_SUPPORT if armor else RED_SUPPORT
 	var dst=Rect2(src.position-pin,src.size)
 	if rush or enter>.62:

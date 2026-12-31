@@ -126,8 +126,7 @@ func az_transform():
 	read_damage=0.
 	stagger=0.
 	burst_damage=0.
-	streak=0.
-	for id in ["broken","flash","damage_window","big_hit","armor","glance","fragile","snare","memory","tether","immune","silenced","commandeer","readout"]:
+	for id in ["broken","flash","damage_window","big_hit","armor","glance","fragile","snare","memory","tether","immune","silenced","commandeer"]:
 		timers[id]=0.
 	audio.cue("shift")
 

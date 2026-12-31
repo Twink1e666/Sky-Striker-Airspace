@@ -128,6 +128,25 @@ func silver_furn_fx(m):
 	var p=m.p
 	var c=Castle.TINT[m.furn]
 	var u=1.-m.left/m.span
+	if m.furn==Castle.LAMP and m.state in ["hang","rise","watch","drop"]:
+		for j in [-1,1]:
+			var tip=p+Vector2(j*24.,-17.)
+			var tongue=Vector2(6.*sin(m.age*17.+j),-27.)
+			if m.state=="drop": tongue.y-=u*56.
+			tracer(tip+tongue,tip,29.,Color(c,.87))
+			disc(tip,2.8,GOLD)
+	elif m.furn==Castle.CLOCK and m.state in ["prime","fire"]:
+		var alpha=u if m.state=="prime" else 1.-u
+		var angle=floor(m.age*7.)*PI/6.
+		for j in 12:
+			var d=Vector2.from_angle(j*PI/6.)
+			draw_line(p+d*52.,p+d*(65. if j%3==0 else 58.),Color(ICE,.85*alpha),2.,true)
+		feather(p+Vector2.from_angle(angle)*54.,Vector2.from_angle(angle),33,5.,Color(GOLD,alpha))
+	elif m.furn==Castle.STOVE and m.state in ["fire","prime"]:
+		for j in 8:
+			var f=fposmod(j*.642+m.age*1.82,1.)
+			var at=p+Vector2(25*sin(1.86*j+f),-29.-64.*f)
+			feather(at,Vector2.UP,13.,2.,Color(GOLD,1.-f))
 	if m.state in ["hang","drop"]:
 		var q=Vector2(p.x,742.)
 		if p.distance_to(q)>1.: silver_lane(p,q,38.,RED,u,false)
@@ -323,6 +342,12 @@ func silver_hazard(w):
 		"organ":
 			for j in range(-2,3):
 				var at=p+Vector2(j*110.,0.)
+				var lift=(29.+17.*(2-abs(j)))*u
+				for side in [-1,1]:
+					var x=at.x+side*17
+					box(x-5,at.y-lift,10,lift+43.,Color(SILVER_INK,.85))
+					ln(x,at.y-lift,x,at.y+34.,Color(SILVER_EDGE,.86),2.)
+					ln(x-4,at.y-lift,x+4,at.y-lift,c,4.)
 				silver_device(at,c,u,PI*u,w.fired)
 				if not w.fired:
 					draw_dashed_line(at,at-Vector2(0,495.),Color(c,.5),2.,13.)
@@ -353,6 +378,19 @@ func silver_hazard(w):
 		"crossbow","sun":
 			var fan_shot=w.kind=="crossbow"
 			var theta=p.angle_to_point(q) if fan_shot else w.angle
+			if fan_shot:
+				draw_set_transform(p,theta)
+				for side in [-1,1]:
+					var tip=Vector2(29.,side*59.)
+					draw_line(Vector2(-17,0),tip,SILVER_INK,8.,true)
+					draw_line(Vector2(-17,0),tip,SILVER_EDGE,3.,true)
+					draw_line(tip,Vector2(-21.-27.*u,0),Color(c,.85),1.8,true)
+				feather(Vector2(27,0),Vector2.RIGHT,98,6,Color(SILVER_EDGE,.89))
+				reset_view()
+			else:
+				for j in 8:
+					var d=Vector2.from_angle(theta+j*TAU/8.+u*.65)
+					feather(p+d*36.,d,33.,6.,Color(c,.92))
 			silver_device(p,c,u,theta+PI*u,w.fired)
 			if not w.fired:
 				for j in (5 if fan_shot else 16):

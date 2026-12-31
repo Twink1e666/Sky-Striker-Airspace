@@ -140,7 +140,8 @@ func silver_meter(a,x,w,value,limit,primary):
 		mid(x+313,758,line,18,c,224)
 	else: mid(x+215,758,line,16,c,158)
 	label(x+w-108,758,"%.1f %%"%(100.*value/limit),18,c,108,HORIZONTAL_ALIGNMENT_RIGHT)
-	bar(x,768,w,11,value/limit,c)
+	if primary: boss_meter(x,768,w,11,value/limit,c,limit)
+	else: bar(x,768,w,11,value/limit,c)
 
 func ace_hud():
 	if not castle:

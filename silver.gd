@@ -25,9 +25,6 @@ func hidden_lab(kind):
 	if kind>=15: start_castle(kind-15)
 	else: super(kind)
 
-func lab_secrets():
-	option(100,1099,63,182,"隐藏关模拟",castle!=null or court!=null or sea!=null)
-
 func _input(event):
 	if castle and screen in ["win","lose"]:
 		var key=event.keycode if event is InputEventKey and event.pressed and not event.echo else 0

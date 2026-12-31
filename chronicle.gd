@@ -188,18 +188,15 @@ func _draw():
 		if screen=="records": record_screen()
 		else: stage_screen()
 		return
-	if run_kind and screen=="fight" and gate_time>0 and (chapter in [Stage.PAIR,Stage.SPECTRA] or enraged):
+	if run_kind and screen=="fight" and gate_time>0:
 		reset_view()
-		material.set_shader_parameter("clock",real_t)
+		material.set_shader_parameter("clock",route_clock)
 		landscape(t)
-		if enraged: zeke_world()
-		else: ace_world()
+		if chapter==Stage.SPECTRA: ace_world()
+		else: make_contact()
 		arrival_banner()
 		return
 	super()
-	if run_kind and screen=="fight" and gate_time>0:
-		reset_view()
-		arrival_banner()
 
 func nav_button(rect,caption,accent,primary=false):
 	var hot=rect.has_point(get_local_mouse_position())

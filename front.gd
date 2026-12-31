@@ -146,6 +146,11 @@ func pellet(at,axis,speed,damage=LOW,style=0,emitter=null):
 	shots.back().palette=style
 	if emitter!=null: shots.back().emitter=emitter
 
+const FAN_STEP=.235
+
+func fan_width(level):
+	return 2 if level==0 else 3
+
 func fire_pattern(m):
 	var axis=m.p.direction_to(pos)
 	if axis==Vector2.ZERO: axis=Vector2.LEFT
@@ -172,8 +177,8 @@ func fire_pattern(m):
 			m.angle+=PI/3.
 			m.fire=.47 if m.burst else 4.2
 		"fan":
-			var width=2 if level==0 else 3
-			for i in range(-width,width+1): pellet(m.p,axis.rotated(i*.235),speed+38,LOW,0,m)
+			var width=fan_width(level)
+			for i in range(-width,width+1): pellet(m.p,axis.rotated(i*FAN_STEP),speed+38,LOW,0,m)
 		"bloom":
 			# A missing pair creates one wide, rotating escape lane.
 			var petals=16+2*level
@@ -921,7 +926,7 @@ func battery_step(dt):
 		var near=b.p if b.mine else Geometry2D.get_closest_point_to_segment(pos,b.p,b.end)
 		if pos.distance_to(near)<=b.width:
 			b.hit=true
-			hurt(MID if b.mine else HIGH,true,96)
+			hurt(MID if b.mine else HIGH,true,96,null,b.p-pos)
 	battery=battery.filter(func(b):return b.delay>-.22)
 
 func hamp_action(choices):

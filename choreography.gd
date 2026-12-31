@@ -408,6 +408,11 @@ func draw_pilot(now):
 	if deploy and skill_id in [3,4,5] and not (guard or swinging or dash):
 		bank+=deploy*[-.13,-.2,.17][skill_id-3]
 		drift.x+=deploy*[-7.,-15.,12.][skill_id-3]
+	if cd("impact_red") and not wound_guarded:
+		var recoil=smoothstep(.26,.52,cd("impact_red"))
+		var local_hit=pose_basis.basis_xform_inv(wound_axis)
+		drift-=local_hit*recoil*clampf(wound*.022,3.,10.)
+		bank-=recoil*local_hit.x*.12
 	var pack=pos+drift
 	match f:
 		0:
@@ -452,7 +457,7 @@ func draw_pilot(now):
 		pose_transform(pos)
 		fist_arm(u,swing_dir)
 		pose_transform()
-	var tint=Color("ff998c") if cd("hurt")>0 and int(now*18)%2 else Color.WHITE
+	var tint=Color("ff998c") if cd("impact_red") and not wound_guarded and int(now*18)%2 else Color.WHITE
 	if roze:
 		roze_body(pack,bank,u,guard,dash,charge)
 	elif f==2 and (swinging or charge>0) and not guard:
@@ -758,6 +763,86 @@ func airframe(m,c,rushing):
 
 func card_soldier(_m): pass
 
+func drone_ports(_m,_c): pass
+func tracer_fins(_s,_tint): pass
+func airframe_debris(_e,_u): pass
+
+# The opening frame stays legible during hitstop. The shards then travel
+# outward along the weapon axis and fade before the next light attack.
+func draw_contact(e,k):
+	var blade=e.style=="blade"
+	var guard=e.style=="guard"
+	var heavy=blade and e.r>100.
+	var u=1.-k*k
+	var r=e.r
+	var c=Color(e.color,k)
+	draw_set_transform(e.p,e.axis.angle())
+	var center=Vector2.ZERO
+	if guard:
+		center=Vector2(-41,0)
+		for i in 2:
+			var radius=42.+u*24.+i*6.
+			ring(center,radius,Color(WHITE,k) if i else c,1.5 if i else 4.,-1.05*k-.2,1.05*k+.2)
+	elif blade:
+		var span=r*(.43+u*.68)
+		var tilt=-.92 if e.axis.x>=0. else .92
+		var slash=Vector2.from_angle(tilt)*span
+		draw_line(-slash,slash,c,7.*k+.5,true)
+		draw_line(-slash*.87,slash*.87,Color(WHITE,k),3.*k+.5,true)
+		if heavy:
+			for side in [-1,1]:
+				var start=side*1.57-.75+.7*u
+				ring(center,r*(.28+.58*u),c,1.+2.*k,start,start+1.4*k+.24)
+	plasma(4,Vector2.ZERO,r*2.1*k,r*1.35*k,c)
+	var n=12 if heavy else (8 if blade or guard else 5)
+	for i in n:
+		var theta=sin(11.4*i+.9)*(1.35 if not blade else 2.68)
+		var d=Vector2.from_angle(theta)
+		var p=d*r*(.15+u*(.52+.36*sin(3.73*i)))
+		var tip=p+d*r*(.22+.11*cos(i*2.))*k
+		var wing=d.orthogonal()*(1.+r*.017)*k
+		draw_colored_polygon(PackedVector2Array([p+wing,tip,p-wing]),c)
+		draw_line(p,p.lerp(tip,.6),Color(WHITE,k),1.3,true)
+	disc(Vector2.ZERO,r*.115*k*k,Color(WHITE,k))
+	reset_view()
+
+func shatter_armor(e,k):
+	var u=1.-k*k
+	var r=e.r*(.31+.83*u)
+	plasma(4,e.p,423.*k,141.*k,Color(e.color,k))
+	for i in 12:
+		var angle=i*TAU/12.
+		var d=Vector2.from_angle(angle)
+		var p=e.p+d*r*(.84+.16*sin(i*31.))+Vector2.DOWN*49.*u*u
+		var edge=d.rotated(1.32+u*2.7*(1. if i%2 else -1.))*k
+		var a=p-edge*14.
+		var b=p+edge*17.
+		var tip=p+edge.orthogonal()*(11.+5.*sin(i*15.))
+		draw_colored_polygon(PackedVector2Array([a,b,tip]),Color(e.color,k*.83))
+		draw_line(a,b,Color(WHITE,k),1.+k,true)
+		ring(e.p,r*.82,Color(e.color,k),1.+k*3.,angle,angle+.42*k)
+	spray(e.p,GOLD,e.r,u,13)
+
+func wound_cue():
+	var k=cd("impact_red")/.52
+	var alpha=smoothstep(0.,.32,k)
+	var c=GOLD if wound_guarded else RED
+	var theta=wound_axis.angle()
+	var radius=38.+(1.-k*k)*24.
+	var spread=.69*k+.31
+	ring(pos,radius,Color(INK,.86*alpha),7,theta-spread,theta+spread)
+	ring(pos,radius,Color(c,alpha),4.5,theta-spread,theta+spread)
+	var tip=pos+wound_axis*(radius+3.)
+	var base=tip+wound_axis*11.
+	var side=wound_axis.orthogonal()*7.
+	draw_colored_polygon(PackedVector2Array([tip,base+side,base-side]),Color(WHITE,alpha))
+	var dir=-1. if pos.x>1240. or (pos.x>185. and wound_axis.x>0.) else 1.
+	var at=Vector2(clampf(pos.x+dir*97.,65.,1375.)-68.,clampf(pos.y-44.-(1.-k)*54.,143.,691.))
+	var value="−%d"%ceili(wound)
+	var size=(22 if wound_guarded else 29)+int(8.*k*k)
+	draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_CENTER,136,size,5,Color(INK,alpha))
+	draw_string(font,at,value,HORIZONTAL_ALIGNMENT_CENTER,136,size,Color(c,alpha))
+
 func ordnance():
 	for m in mobs:
 		if m.has("furn") or m.get("wing",false) or m.get("module",false): continue
@@ -779,6 +864,7 @@ func ordnance():
 						var offset=edge*width*side
 						draw_line(m.p+offset,end+offset,Color(c,.53),1.)
 					if m.fire<.16: draw_line(m.p,end,Color(WHITE,.72),2.)
+			drone_ports(m,c)
 			var rushing=m.get("rush",0.)>0
 			var locked=m.warn or rushing
 			var bank=m.get("bank",0.)+.13*sin(t*4+m.slot)
@@ -844,11 +930,12 @@ func ordnance():
 					ring(e.p,maxf(2.,r),hue,3*k,angle,angle+arc*.88)
 					insignia(e.p+Vector2.from_angle(angle+arc*.44)*r,e.forms[i],hue,1.5)
 				plasma(4,e.p,156*k,66*k,c)
+			"fracture": shatter_armor(e,k)
 			"detonation":
-				plasma(5,e.p,2.6*r,2.6*r,c)
-				plasma(4,e.p,531*k,355*k,Color(GOLD,k))
-				ring(e.p,r,Color(GOLD,k),3)
-				spray(e.p,GOLD,e.r,1-k,32)
+				plasma(5,e.p,2.45*r,2.45*r,Color(c,k*.76))
+				plasma(4,e.p,372*k,207*k,Color(GOLD,k*k*.76))
+				if r>1.: ring(e.p,r,Color(GOLD,k),2.2)
+				spray(e.p,e.color,e.r,1-k,20)
 			"embers": spray(e.p,e.color,e.r,1-k,15)
 			"cleave":
 				draw_set_transform(e.p,e.angle+0.76)
@@ -863,6 +950,7 @@ func ordnance():
 				plasma(11,e.p,r*2.5,r*2.5,c)
 				plasma(4,e.p,254,163,c)
 			"burst","nova","relay":
+				if e.has("debris"): airframe_debris(e,1.-k)
 				plasma(5,e.p,r*2.46,r*2.46,c)
 				spray(e.p,e.color,e.r,1-k,16)
 			"ignition":
@@ -882,6 +970,7 @@ func ordnance():
 			"cancel":
 				spray(e.p,FLOW,21,1.-k,4)
 				plasma(4,e.p,48,39,c)
+			"contact": draw_contact(e,k)
 			"impact":
 				spray(e.p,e.color,e.r,1-k,15)
 				plasma(4,e.p,e.r*k*2.9,e.r*k*2,c)
@@ -903,11 +992,17 @@ func ordnance():
 				var p=e.p+Vector2(-48,-46-(1.-k)*58)
 				draw_string(font,p+Vector2(2,2),"+"+str(roundi(e.r)),HORIZONTAL_ALIGNMENT_CENTER,96,23,Color(INK,k))
 				draw_string(font,p,"+"+str(roundi(e.r)),HORIZONTAL_ALIGNMENT_CENTER,96,23,c)
-			"number":
-				var p=e.p+Vector2(0,-(1-k)*53)
-				var size=24 if e.r<440 else 32
-				draw_string(font,p+Vector2(2,2),str(e.r),HORIZONTAL_ALIGNMENT_CENTER,100,size,Color(INK,k))
-				draw_string(font,p,str(e.r),HORIZONTAL_ALIGNMENT_CENTER,100,size,c)
+	# Keep damage above our own slashes and muzzle flashes, below hostile rounds.
+	for e in effects:
+		if e.kind=="number":
+			var k=e.life/e.maxlife
+			var at=e.p+Vector2(0,-(1.-k*k)*45.)
+			var size=(22 if e.r<440 else 29)+int(6.*pow(k,5.))
+			var alpha=smoothstep(.0,.35,k)
+			var baseline=Vector2(clampf(at.x,58.,1382.)-55.,clampf(at.y,113.,699.))
+			draw_string_outline(font,baseline,str(e.r),HORIZONTAL_ALIGNMENT_CENTER,110,size,4,Color(INK,alpha))
+			draw_string(font,baseline,str(e.r),HORIZONTAL_ALIGNMENT_CENTER,110,size,Color(e.color,alpha))
+	if cd("impact_red") and screen=="fight" and not menu and not cutin_left: wound_cue()
 	# Hostile rounds are always above friendly effects.
 	for hostile in [false,true]:
 		# Readable above friendly fire, never obscure incoming bullets.
@@ -937,6 +1032,7 @@ func ordnance():
 				var tint=BULLET_TINT[s.palette]
 				var diameter=s.radius*4
 				draw_set_transform(s.p,s.v.angle())
+				tracer_fins(s,tint)
 				plasma(15,Vector2.ZERO,diameter,diameter,tint)
 				reset_view()
 				continue

@@ -101,6 +101,8 @@ func swimmer(a):
 	if a.born<a.birth:
 		crossing.arrive(self,a,p,c,size)
 		return
+	if (warm or a.state in ["dash","cast"]) and not (a.stun or (not small and cd("broken"))):
+		crossing.undertow(self,a,p,c,radius,k)
 	if warm and a.dash:
 		draw_line(a.from,a.target,Color(c,.16),90.)
 		draw_dashed_line(a.from,a.target,Color(WHITE,.89),2.,14.)
@@ -108,24 +110,10 @@ func swimmer(a):
 		for side in [-1,1]:
 			var offset=a.from.direction_to(a.target).orthogonal()*45*side
 			draw_line(a.from+offset,a.target+offset,Color(c,.7),1.5)
-	if id in [Tide.KIT,Tide.RUL] and warm:
-		var spread=4 if id==Tide.RUL else 2
-		for side in [-1,1]:
-			for i in spread:
-				var d=Vector2(side,0).rotated(side*(.51-i*.41+sin(beat*2.)*.084))
-				var q=p+d*radius*(1.14+.17*sin(beat*1.7+i))
-				draw_line(p+d*43,q,Color(ICE,.63),2.)
-				jewel_tip(q,a.axis if warm else d,19.+i*3.,c)
 	if id==Tide.MER:
 		for j in 4:
 			seawater(p+Vector2.from_angle(beat+j*PI*.5)*radius*.87,6.+j*2.,c,.65)
 	plasma(4,p,radius*3.,radius*3.,Color(c,.44))
-	if warm:
-		for j in 3:
-			var start=beat*2.4+j*TAU/3.
-			ring(p,radius*(1.33-.57*k),c,2.,start,start+1.86)
-			var u=Vector2.from_angle(start)*radius*(1.33-.57*k)
-			disc(p+u,4,WHITE)
 	var glow=(a.flash if small else cd("flash"))>0
 	var pose=1 if warm and k>.1 else (2 if a.state=="dash" or (a.state=="cast" and k<.83) else 0)
 	if (small and a.stun) or (not small and cd("broken")): pose=0
@@ -135,15 +123,19 @@ func swimmer(a):
 		var q=p+a.axis*radius*.72
 		plasma(4,q,102.,102.,Color(c,k))
 		disc(q,k*9.,WHITE)
-	if small or warm:
+	if small:
 		var x=clampf(p.x,93,1347)
 		var y=clampf(p.y-radius-26.,57,682)
 		if y<p.y and (p.y-radius<86 or (p.x<552. and y<218.)): y=minf(695.,p.y+radius+56.)
-		var w=156. if small else 144.
+		var w=156.
 		panel(x-w*.5,y-20,w,27,Color("040b23e8"),c)
-		mid(x,y,("援  ·  "+Tide.NAMES[id]) if small and not warm else a.move,15,c,w-8.)
-		if small: bar(x-w*.5,y+7,w,5,a.hp/a.max_hp,c)
-		else: bar(x-w*.5,y+7,w,3,k,c)
+		mid(x,y,("援  ·  "+Tide.NAMES[id]) if not warm else a.move,15,c,w-8.)
+		bar(x-w*.5,y+7,w,5,a.hp/a.max_hp,c)
+	elif warm:
+		var y=p.y+radius+12. if p.y+radius<695. else p.y-radius-14.
+		var left=clampf(p.x,64.,1376.)-49.
+		bar(left,y,98.,4.,k,c)
+		feather(Vector2(left+98.*k,y+2.),Vector2.RIGHT,11.,4.,WHITE)
 
 
 func tide_wave(w):
@@ -186,6 +178,18 @@ func tide_wave(w):
 			var hi=theta+TAU-w.gap
 			ring(w.p,r,Color(c,.24),w.r*2.,lo,hi)
 			ring(w.p,r,ink,4.,lo,hi)
+			if live and r>65.:
+				# Distinct surf edges stop precisely at the safe opening.
+				for j in 25:
+					var angle=lerpf(lo,hi,(j+.5)/25.)
+					var d=Vector2.from_angle(angle)
+					var p=w.p+d*(r+sin(t*6.+j)*w.r*.38)
+					if p.x<0 or p.x>1440 or p.y<0 or p.y>810: continue
+					if w.id==Tide.KALEIDO:
+						feather(p,d,minf(29.,w.r*1.67),4.,Color(ORCHID,.9))
+					else:
+						disc(p,4.,Color(ICE,.85))
+						ring(p,7.,Color(c,.68),1.1)
 			for a in [lo,hi]:
 				var d=Vector2.from_angle(a)
 				jewel_tip(w.p+d*r,d,16.,MINT)
@@ -262,6 +266,13 @@ func ace_world():
 		crossing.leave(self,sea.main,1.-finale/1.24,false,true)
 		if sea.escort: crossing.leave(self,sea.escort,minf(1.,(1.24-finale)/.77))
 		return
+	if sea.ebb>0.:
+		# Small shoals scatter away from the exposed core during the safe interval.
+		var u=1.-clampf(sea.ebb/(.56 if sea.escort_last else (1. if sea.main.id==Tide.KALEIDO else .9)),0.,1.)
+		for side in [-1,1]:
+			for j in 4:
+				var p=sea.main.p+Vector2(side*(63.+174.*u+26*j),67.+18.*sin(j*5.+u*5.)-38.*u)
+				crossing.fry(self,p,-.25 if side==1 else PI+.25,.72+.13*j,MINT,t*7.+j,.71*sin(PI*u))
 	for e in sea.departed:
 		crossing.leave(self,e.who,1.-e.left/e.span,e.broken)
 	for e in sea.echoes:
@@ -304,7 +315,7 @@ func ace_hud():
 	mid(843,758,info,17,c,232)
 	bar(976,748,188,8,cd("broken")/break_duration() if cd("broken") else stagger/BREAK_LIMIT,GOLD)
 	mid(1230,759,"%.1f %%"%(100.*boss_hp/sea.maximum),19)
-	bar(166,766,1108,13,boss_hp/sea.maximum,c)
+	boss_meter(166,766,1108,13,boss_hp/sea.maximum,c,sea.maximum)
 	if id!=Tide.RED_FIN:
 		var mark=166.+1108.*Tide.HALF_TIDE
 		box(mark-1,766,2,13,GOLD if sea.high_tide else Color(WHITE,.85))

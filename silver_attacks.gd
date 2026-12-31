@@ -163,12 +163,12 @@ func machine_step(g,w):
 				var start=w.p+axis*side*62.
 				if not w.hit and Geometry2D.get_closest_point_to_segment(g.pos,start,end).distance_to(g.pos)<w.r:
 					w.hit=true
-					g.hurt(w.damage)
+					g.hurt(w.damage,true,220,null,w.p-g.pos)
 		"pendulum":
 			var tip=pendulum_point(w,u)
 			if not w.hit and Geometry2D.get_closest_point_to_segment(g.pos,w.q,tip).distance_to(g.pos)<w.r:
 				w.hit=true
-				g.hurt(w.damage)
+				g.hurt(w.damage,true,220,null,w.q-tip)
 			w.q=tip
 			if not w.count and u>=.5:
 				w.count=1
@@ -506,7 +506,7 @@ func actor_step(g,a,dt):
 				ghosts.append({"id":a.id,"p":old,"face":a.face,"left":.19,"angle":a.angle})
 			if not drop and not a.contact and Geometry2D.get_closest_point_to_segment(g.pos,old,a.p).distance_to(g.pos)<(41. if a.id==STATUE else 28.):
 				a.contact=true
-				g.hurt(236. if a.id==STATUE else 175.)
+				g.hurt(236. if a.id==STATUE else 175.,true,220,null,a.from-a.to)
 			if not a.left:
 				if a.id==RAPIER and final_round and hard and a.step%2==1:
 					# Only the second and fourth launch points produce echoes.
@@ -600,7 +600,7 @@ func traps_step(g,dt):
 			contact=Geometry2D.get_closest_point_to_segment(g.pos,w.p,w.q).distance_to(g.pos)<w.r
 		if contact:
 			w.hit=true
-			g.hurt(w.damage)
+			g.hurt(w.damage,true,220,null,w.p-g.pos)
 	spells=spells.filter(func(w):return w.left>0.)
 	for v in ghosts: v.left-=dt
 	ghosts=ghosts.filter(func(v):return v.left>0.)

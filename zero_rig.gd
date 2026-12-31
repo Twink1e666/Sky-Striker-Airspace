@@ -212,6 +212,8 @@ func cut(g,d,reach,damage,poise,echo=false,heavy=false):
 		g.energy+=39. if heavy else 19.
 		g.gain_supply(3. if heavy else 1.)
 		g.audio.cue("impact")
+		g.camera_impulse(d,5. if heavy else 2.)
+		if heavy: g.audio.cue("thud")
 	return landed
 
 func lightning(g,main,rate):

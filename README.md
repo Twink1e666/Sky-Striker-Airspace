@@ -13,7 +13,14 @@ WASD 移动，鼠标瞄准，左右键攻击，空格闪避，E 格挡，Q 换�
 - **零露支援**。新增追踪宝石、近身连斩、交闪零式与双纽闪门。近战命中积累攻速，远程命中积累伤害。连续无伤每 15 秒提高 5% 伤害和回能，最高 30%。
 - 解锁后可按 F2 直接挑战，按 F1 进入「隐藏关模拟」练习各形态。
 
-### 本轮战斗调整
+### 战斗反馈与界面
+
+- 近战和远程伤害分开显示，短时间内的连续攻击合并计数。重击增加定向震动和冲击声，首领失衡时会迸出金色碎片。
+- 屏幕边缘和机体旁的红弧标出来袭方向。完全吸收伤害时只显示护盾反馈，精准弹反的火花为金色。
+- 暂停后按左右键或点击页签查看操作、武装与机制。F1 训练场分为「武装配置」「战场调试」「隐藏关模拟」三页。
+- 珍珠世界两条路线的首领及觉醒形态生命值均再下调约 5%。雷诺哈特 54,900，卡雷多哈特 67,000，琪多卡洛斯 53,700，露露卡洛斯 65,100。精英、召唤物与觉醒阈值保持不变。
+
+### v0.5.0 战斗调整
 
 - **白银城**新增 12 招。机关增至八种，每轮打乱顺序。困难双剑首次突进前摇缩至 0.41 秒，四闪追击间隔中的预警为 0.30 秒。避开钟摆锤头，躲进时针中央，注意双闸两侧的错位缺口。
 - **珍珠世界**两位觉醒首领生命值下调 5%。「归墟」和「珠泪圣域」先用两道声波推开近身玩家，推动期间无敌，再放双层潮环。每组攻击结束后留出退潮反击时间。
@@ -26,11 +33,16 @@ WASD 移动，鼠标瞄准，左右键攻击，空格闪避，E 格挡，Q 换�
 
 ```sh
 godot --headless --import
+godot --headless --script res://tests/refinement.gd
+godot --headless --script res://tests/lab.gd
+godot --headless --script res://tests/pearl.gd
 godot --headless --script res://tests/silver.gd
 godot --headless --script res://tests/pearl_pressure.gd
 godot --headless --script res://tests/malice.gd
 godot --headless --script res://tests/energy.gd
 godot --headless --script res://tests/secret_reel.gd
 ```
+
+运行 `godot --audio-driver Dummy --script res://tests/visuals.gd` 可检查主线和隐藏关的绘制与训练场按钮布局。测试使用独立存档，不录制视频。
 
 [许可说明](LICENSE) 适用于原创源代码。角色、插画、音乐等第三方素材的权利归各自权利人所有。

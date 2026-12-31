@@ -67,9 +67,11 @@ func route():
 		orders[str(ids)]=1
 		var first=ocean.main.id
 		check(first in [3,4] and ocean.defeated==3 and g.phase==2 and g.cd("inv")>0,"arrival")
+		check(g.boss_hp==[54900.,53700.][first-3],"first boss health")
 		branches[first]=1
 		g.strike(1e6,0,true)
 		step(1)
+		check(g.boss_hp==[67000.,65100.][first-3],"awakened boss health")
 		check(ocean.main.id==first+3 and g.phase==3 and g.boss_hp==ocean.maximum,"transform even on lethal blow")
 		g.strike(1e6,0,true)
 		step(1)

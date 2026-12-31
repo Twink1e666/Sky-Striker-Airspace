@@ -57,6 +57,9 @@ const CLEAN_TIME=15.
 var clean_time=0.
 var clean_bonus=false
 var wound=0.
+var wound_axis=Vector2.RIGHT
+var wound_guarded=false
+var kick_vector=Vector2.ZERO
 var interrupt_at=Vector2.ZERO
 func clean_flight(): return false
 
@@ -273,7 +276,6 @@ var preview=false
 var old_health=BOSS_HP
 var burst_damage=0.0
 var finale=0.0
-var streak=0.0
 
 func ignite():
 	ignition=IGNITION_LENGTH
@@ -304,6 +306,9 @@ func begin(use_preview=false):
 	clean_time=0.
 	clean_bonus=false
 	wound=0.
+	wound_axis=Vector2.RIGHT
+	wound_guarded=false
+	kick_vector=Vector2.ZERO
 	fusion=ZeroRig.new() if zero_selected else null
 	support=Rig.new() if roze_selected and not fusion else null
 	payload=preload("res://ordnance_system.gd").new()
@@ -361,7 +366,6 @@ func begin(use_preview=false):
 	old_health=BOSS_HP
 	burst_damage=0
 	finale=0
-	streak=0
 	summary={"swaps":0,"hands":0,"mounts":0,"recover":0,"arms":0,"breaks":0,"peak":0,"melee":0.0,"gun":0.0,"spell":0.0,"switch":0.0}
 	mode_bag.clear()
 	mode=-1
@@ -1171,6 +1175,28 @@ func wreck(m,color,r,duration):
 func fx(kind,p,color,r,duration):
 	effects.append({"kind":kind,"p":p,"color":color,"r":r,"life":duration,"maxlife":duration})
 
+# Screen impulse never changes the hitboxes or the simulated attack direction.
+func camera_impulse(axis,strength):
+	if cd("impulse")*kick_vector.length()>.16*strength: return
+	kick_vector=axis.normalized()*strength
+	timers.impulse=.16
+
+func contact_spark(at,axis,c,r,style):
+	# A single contact reads better than stacked flashes from the same pellet group.
+	if style=="round":
+		for other in effects:
+			if other.kind=="contact" and other.style==style and other.life>.105 and other.p.distance_squared_to(at)<1600.:
+				other.r=maxf(other.r,r)
+				return
+	fx("contact",at,c,r,.16 if style=="round" else .26)
+	var e=effects.back()
+	e.axis=axis.normalized() if not axis.is_zero_approx() else Vector2.RIGHT
+	e.style=style
+
+func deflect(axis,perfect=false):
+	contact_spark(pos+axis*39.,axis,Color("ffda73") if perfect else Color("62edff"),78. if perfect else 55.,"guard")
+	if perfect: camera_impulse(-axis,3.5)
+
 func clear_hostile(radius=INF):
 	shots=shots.filter(func(s):return not s.hostile or s.p.distance_to(pos)>radius)
 
@@ -1298,13 +1324,18 @@ func wind_laser(axis,power,charged):
 		if Geometry2D.get_closest_point_to_segment(m.p,pos,end).distance_to(m.p)<=m.get("radius",22)+w:
 			hit_unit(m,damage)
 			landed=true
-			fx("impact",m.p,Color(Kit.TINT[1]),83 if charged else 27,.15)
+			contact_spark(m.p,axis,Color(Kit.TINT[1]),83 if charged else 27,"round")
 	var contact=Geometry2D.get_closest_point_to_segment(boss,pos,end)
 	var hit=contact.distance_to(boss)<=fighter_radius()+w if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else absf(contact.x-boss.x)<95+w and absf(contact.y-boss.y)<HULL_HALF_HEIGHT+w
 	if boss_targetable() and hit:
 		landed=true
+		var before=summary.gun
 		strike(damage,64 if charged else 4,false,contact.y,false,"gun",1)
-		fx("impact",contact,Color(Kit.TINT[1]),96 if charged else 36,.16)
+		if summary.gun>before:
+			contact_spark(contact,axis,Color(Kit.TINT[1]),96 if charged else 36,"round")
+			if charged:
+				camera_impulse(axis,4.)
+				audio.cue("impact")
 	if landed: energy+=(50. if charged else 20.)*HIT_REGEN
 
 func shoot(axis,power,heavy,charged):
@@ -1489,20 +1520,25 @@ func cut_contact():
 			if explosive: ignite_enemy(m)
 			hit_unit(m,dmg)
 			if kit.form==4: payload.debris(self,m.p,m,false,a.charged)
-			fx("impact",m.p,frame_tint(kit.form),56,.18)
+			contact_spark(m.p,pos.direction_to(m.p),frame_tint(kit.form),72 if a.charged else 44,"blade")
 	var radius=fighter_radius() if arena in [Arena.ZEKE,Arena.AZALEA,Arena.ACE] else 91
 	if boss_targetable() and pos.distance_to(boss)<reach+radius and (a.spin or pos.direction_to(boss).dot(a.axis)>.27 or pos.distance_to(boss)<radius):
 		var strong=a.finish or a.charged
 		var poise=84 if strong else (58 if a.heavy else 24)
+		var before=summary.melee
 		strike(dmg,poise,pierce,pos.y,cd("flame")>0,"melee")
 		if kit.form==4 and not rejects("melee"): payload.debris(self,boss,null,false,a.charged)
 		contact=boss
 		if explosive and not rejects("melee"): ignite_enemy(null)
-		hitstop=0.078 if strong else 0.028
-		shake=9 if strong else 4
-		timers.recoil=0.2 if strong else 0.09
-		audio.cue("impact" if strong else "clang")
-		fx("impact",boss-a.axis*55,frame_tint(kit.form),135 if strong else 75,0.24)
+		if summary.melee>before:
+			hitstop=maxf(hitstop,.078 if strong else (.043 if a.heavy else .028))
+			shake=maxf(shake,7 if strong else 3)
+			timers.recoil=0.2 if strong else 0.09
+			audio.cue("impact" if strong else "clang")
+			if strong: audio.cue("thud")
+			var axis=pos.direction_to(boss) if a.spin else a.axis
+			camera_impulse(axis,6. if strong else (3.6 if a.heavy else 2.))
+			contact_spark(boss-axis*minf(radius*.65,55.),axis,frame_tint(kit.form),121 if strong else (84 if a.heavy else 64),"blade")
 		pierce=false
 		if strong:
 			gain_supply(8)
@@ -1557,6 +1593,27 @@ func charging():
 
 func resistance_factor(_source):
 	return 1.
+
+# Merge a multi-hit burst within its own lane. Gun and blade readouts
+# stay on opposite shoulders, including when the target is near a wall.
+func damage_number(value,c,ranged):
+	var side=1. if ranged else -1.
+	var at=Vector2(clampf(boss.x,146.,1294.)+side*63.,maxf(157.,boss.y-69.))
+	for e in effects:
+		if e.kind!="number" or e.ranged!=ranged or e.p.distance_squared_to(at)>180.*180.: continue
+		if t-e.first<(.42 if ranged else .19):
+			e.total+=value
+			e.r=roundi(e.total)
+			e.life=e.maxlife
+			e.p=at
+			if e.r>=440: e.color=Color("ffda8e")
+			return
+		e.life=minf(e.life,.075)
+	fx("number",at,c,roundi(value),.43 if ranged else .54)
+	var entry=effects.back()
+	entry.ranged=ranged
+	entry.total=value
+	entry.first=t
 
 func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shooter=-1):
 	if boss_hp<=0: return
@@ -1615,14 +1672,10 @@ func strike(dmg,poise,ignore=false,hit_y=null,fire_hit=false,source="spell",shoo
 	timers.damage_window=1.8
 	if dealt>=440: timers.big_hit=0.24
 	summary[source]+=dealt
-	if source=="gun":
-		streak+=dealt
-		if cd("readout")==0 or dealt>370:
-			fx("number",boss+Vector2(-32, -55),Color("b4ffec") if core else Color("b2bac8"),roundi(streak),0.43)
-			streak=0
-			timers.readout=0.42
+	if source=="gun" and dealt>0:
+		damage_number(dealt,Color("b4ffec") if core else Color("b2bac8"),true)
 	elif dealt>60:
-		fx("number",boss+Vector2(-58, -72+sin(t*31)*35),Color("ffda8e") if dealt>=440 else Color.WHITE,roundi(dealt),0.58)
+		damage_number(dealt,Color("ffda8e") if dealt>=440 else Color.WHITE,false)
 	if core or ignore or cd("broken")>0: timers.flash=0.07
 	apply_stagger(poise)
 
@@ -1641,7 +1694,8 @@ func apply_stagger(amount):
 	timers.rush=0
 	timers.beam=0
 	gain_supply(36)
-	fx("nova",boss,Color("ffb13e"),240,0.6)
+	fx("fracture",boss,Color("ffbd52"),158.,.47)
+	camera_impulse(pos.direction_to(boss),7.)
 	timers.counter=0
 	timers.armor=0
 	close_time=0
@@ -1704,7 +1758,7 @@ func enemy_damage(base,emitter=null):
 		return roundf((base+100.)*.7)
 	return base+100.
 
-func hurt(dmg,blockable=true,push=220,emitter=null):
+func hurt(dmg,blockable=true,push=220,emitter=null,bearing=Vector2.ZERO):
 	if hp<=0 or cd("hurt")>0: return
 	dmg=enemy_damage(dmg,emitter)
 	if zero_active() or (roze and kit.form==2):
@@ -1722,13 +1776,18 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			fx("surge",pos,Color("5cffe4"),153,0.36)
 			gain_supply(5)
 		return
+	if bearing.is_zero_approx():
+		bearing=(emitter.get("p",boss) if emitter is Dictionary else boss)-pos
+	bearing=bearing.normalized() if not bearing.is_zero_approx() else Vector2.RIGHT
 	if cd("shell")>0:
+		deflect(bearing)
 		if zero_active() and not cd("shell_echo"): timers.shell_echo=cd("shell")
 		else: timers.shell=0
 		timers.inv=0.37
 		fx("nova",pos,Color("6fcfff"),116,0.31)
 		return
 	if guarding and blockable:
+		deflect(bearing,cd("parry")>0)
 		if cd("parry")>0:
 			timers.block_glow=0.32
 			gain_supply(17)
@@ -1744,17 +1803,18 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 			audio.cue("parry")
 			var restored=minf(MAX_EN-energy,dmg*.25*boost())
 			energy+=restored
-			say("精准弹反  +%d EN"%restored,0.8)
-			block_damage(dmg)
+			say("精准弹反  +%d EN"%restored if restored>=1. else "精准弹反",.8)
+			block_damage(dmg,bearing)
 			return
 		timers.block_glow=0.24
 		timers.riposte=COUNTER_TIME
 		timers.attack=minf(cd("attack"),0.12)
 		timers.inv=0.24
 		audio.cue("lock")
-		block_damage(dmg)
+		block_damage(dmg,bearing)
 		return
 	if shield:
+		deflect(bearing)
 		if shield==2:
 			strike(510,160,true)
 			for m in mobs: hit_unit(m,325)
@@ -1766,6 +1826,10 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		timers.inv=0.6
 		return
 	lose_health(dmg,false)
+	if last_loss>0:
+		wound_axis=bearing
+		camera_impulse(-bearing,clampf(2.+last_loss*.012,3.,8.))
+	elif not cd("impact_red"): deflect(bearing)
 	if not blockable and not cd("barrier_flash") and not (roze and last_loss==0):
 		cancel_trigger()
 		pos=(pos+boss.direction_to(pos)*push).clamp(Vector2(43,125),Vector2(1389,709)) if arena!=Arena.LEGACY else Vector2(maxf(43,pos.x-push),pos.y)
@@ -1778,9 +1842,11 @@ func hurt(dmg,blockable=true,push=220,emitter=null):
 		hold_time=-1
 		pending_attack.clear()
 
-func block_damage(dmg):
+func block_damage(dmg,bearing):
 	var damage=roundf(dmg*(1.-guard_factor()))
-	if damage>0: lose_health(damage,true)
+	if damage>0:
+		lose_health(damage,true)
+		if last_loss>0: wound_axis=bearing
 
 func damage_feedback(amount):
 	if amount<=0: return
@@ -1808,6 +1874,8 @@ func lose_health(dmg,blocked):
 		absorbed=minf(dmg,maxf(0.,energy-WATER_RESERVE)/WATER_RATE)
 	if support and not support.called and dmg-absorbed>=hp and hp>0:
 		water_guard(absorbed)
+		wound_guarded=blocked
+		wound_axis=pos.direction_to(boss)
 		damage_feedback(hp)
 		request_support(false,true)
 		return
@@ -1829,6 +1897,9 @@ func lose_health(dmg,blocked):
 		water_guard(absorbed)
 		dmg-=absorbed
 	last_loss=minf(hp,dmg)
+	if last_loss>0:
+		wound_guarded=blocked
+		wound_axis=pos.direction_to(boss)
 	damage_feedback(last_loss)
 	hp=maxf(0,hp-dmg)
 	timers.loss=.56
@@ -1839,9 +1910,16 @@ func lose_health(dmg,blocked):
 
 func hit_effects():
 	timers.hurt=0.65
+	if last_loss<=0:
+		audio.cue("lock")
+		return
 	audio.cue("hit")
-	shake=6
-	fx("burst",pos,Color("ff6051"),64,0.3)
+	var force=clampf(last_loss/500.,.25,1.)
+	shake=maxf(shake,3.+4.*force)
+	if last_loss>=200.:
+		hitstop=maxf(hitstop,.016+.021*force)
+		audio.cue("thud")
+	fx("burst",pos,Color("ff6051"),43.+32.*force,.24)
 
 func emergency_eject():
 	if kit.form==3: payload.leave_water(self)
@@ -1899,7 +1977,8 @@ func simulate(dt):
 	if ignition>0: advance_ignition(dt/0.39)
 	if kit.stock.slice(1).max()==0 or (kit.deck.is_empty() and kit.grave.size()>=3):
 		gain_supply(dt*1.7)
-	old_health=move_toward(old_health,boss_hp,dt*maxf(540,(old_health-boss_hp)*2.1))
+	if cd("big_hit")<.14 or old_health<boss_hp:
+		old_health=move_toward(old_health,boss_hp,dt*maxf(540,(old_health-boss_hp)*3.8))
 	var rushing=cd("rush_warn")>0
 	var firing = cd("windup")>0
 	var pulsing = cd("pulse")>0
@@ -2229,7 +2308,7 @@ func update_shots(world_dt):
 					continue
 			if gap<radius:
 				s.age=10
-				hurt(s.damage,kind!="lance",65,s.get("emitter"))
+				hurt(s.damage,kind!="lance",65,s.get("emitter"),-s.v)
 			elif arena!=Arena.LEGACY and not s.get("grazed",false) and gap<radius+17 and (s.p-pos).dot(s.v)>0:
 				s.grazed=true
 				if not guarding and not cd("hurt") and not cd("inv") and not cd("eagle"):
@@ -2301,7 +2380,7 @@ func update_shots(world_dt):
 					hit_unit(m,s.damage,s.form)
 					payload.collide(self,s,m.p,m)
 					if s.get("giant",false): support.split_wave(self,s,m.p,m)
-					fx("impact",m.p,Color("78eaff") if kind=="tide" else Color("ff7161"),54,.21)
+					contact_spark(m.p,s.v,Color("78eaff") if kind=="tide" else frame_tint(s.form),39,"round")
 					if not s.has("hits"): s.hits=[]
 					s.hits.append(m)
 			if kind not in ["wave","laser","fire"]:
@@ -2328,13 +2407,17 @@ func update_shots(world_dt):
 			credit(s)
 			var source="gun" if s.has("reward") or kind in ["shot","seek","bolt","laser","scarlet","tide","breaker","ripple","chip","umbra","heatwave","gauntlet","fire","flare"] else "spell"
 			if s.get("giant",false): support.split_wave(self,s,contact)
+			var before=summary[source]
 			strike(s.damage,poise,kind=="return",hit_y,kind=="fire",source,s.form)
 			payload.collide(self,s,boss,null)
 			if kind in ["laser","return","shark","wave"]:
 				audio.cue("impact")
 				shake=4
 				timers.recoil=0.13
-			fx("impact",s.p,frame_tint(s.form),30 if kind in ["shot","seek"] else 61,0.19)
+			if summary[source]>before:
+				var light=kind in ["shot","seek","chip","ripple"]
+				contact_spark(contact,s.v,frame_tint(s.form),32 if light else 61,"round")
+				if kind in ["laser","return","shark","wave"]: camera_impulse(s.v,3.)
 			if kind=="laser":
 				fx("beam_trail",s.p,frame_tint(s.form),1,0.17)
 				effects.back().trail=s.trail

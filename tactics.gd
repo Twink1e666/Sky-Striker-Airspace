@@ -136,12 +136,12 @@ func change_form(f,immediate=false):
 				if m.ally<=0 and m.p.distance_to(at)<248: m.stun=1.85
 			local_blast(at,208,560*scale_by,220,color)
 
-func block_damage(dmg):
+func block_damage(dmg,bearing):
 	if arena!=Arena.LEGACY:
 		if kit.form==3: reservoir=mini(4,reservoir+1)
 		if cd("parry") and not kit.sealed:
 			for f in range(1,5): kit.lock[f]=maxf(0,kit.lock[f]-.9)
-	super(dmg)
+	super(dmg,bearing)
 
 func emergency_eject():
 	reservoir=0

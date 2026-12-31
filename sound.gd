@@ -5,13 +5,14 @@ var intro=AudioStreamPlayer.new()
 # Isolated from the supplied 22.00.19.02 recording after the music was muted.
 # Separate takes preserve the original pitch of each action.
 const LEVELS={
+	"thud":-14,
 	"silver_bell":-16,"cuckoo":-18,
 	"shot":-19,"clang":-18,"splash":-16,"gust":-16,"punch":-15,
 	"defeat":-12,"select":-15,"switch":-15,"draw":-15,"remove":-16,"lock":-15,
 	"equip":-14,"alert":-16,"cut":-14,"cleave":-14,"rush":-13,
 	"impact":-13,"boom":-13,"spell":-13,"scan":-14,"chain":-12,
 }
-const MIN_GAP_MS={"shot":82,"clang":95,"impact":110,"boom":240,"lock":130,"alert":200,"cleave":130,"chain":95}
+const MIN_GAP_MS={"thud":145,"shot":82,"clang":95,"impact":110,"boom":240,"lock":130,"alert":200,"cleave":130,"chain":95}
 var last_played={}
 var bank := {
 	"defeat":preload("res://score/duel/defeat.wav"),
@@ -42,6 +43,7 @@ var bank := {
 	"parry":preload("res://score/duel/parry.wav"),
 	"clang":preload("res://score/duel/clang.wav"),
 }
+var synthesized={}
 var voices := []
 var cursor := 0
 var muted := false:
@@ -89,7 +91,25 @@ func castle_chime(bird):
 	stream.data=pcm
 	return stream
 
+# A short downward pitch sweep under heavy contacts. Generated once, with
+# no random draws from the encounter's RNG stream.
+func impact_body():
+	var sound=AudioStreamWAV.new()
+	sound.format=AudioStreamWAV.FORMAT_16_BITS
+	sound.mix_rate=24000
+	var data=PackedByteArray()
+	data.resize(7200)
+	for i in 3600:
+		var seconds=i/24000.
+		var phase=TAU*(65.*seconds+1.85*(1.-exp(-seconds*87.)))
+		var wave=.74*sin(phase)+.19*sin(phase*2.14)
+		var envelope=smoothstep(0.,.002,seconds)*exp(-seconds*31.)*smoothstep(0.,.025,.15-seconds)
+		data.encode_s16(2*i,roundi(32767.*wave*envelope))
+	sound.data=data
+	return sound
+
 func _ready():
+	synthesized.thud=impact_body()
 	setup_score()
 	for i in 10:
 		var p = AudioStreamPlayer.new()
@@ -103,8 +123,8 @@ func cue(id):
 	last_played[id]=now
 	var p=voices[cursor]
 	cursor=(cursor+1)%voices.size()
-	if id in ["silver_bell","cuckoo"] and not bank.has(id): bank[id]=castle_chime(id=="cuckoo")
-	p.stream=bank[id]
+	if id in ["silver_bell","cuckoo"] and not synthesized.has(id): synthesized[id]=castle_chime(id=="cuckoo")
+	p.stream=bank[id] if bank.has(id) else synthesized[id]
 	p.volume_db=LEVELS.get(id,-11)
 	p.play()
 

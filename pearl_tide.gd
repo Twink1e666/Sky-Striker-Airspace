@@ -3,7 +3,7 @@ extends RefCounted
 enum { MER, SIR, HAV, REINO, KIT, RED_FIN, KALEIDO, RUL }
 const NAMES=["梅洛","塞壬","小美人鱼","雷诺哈特","琪多卡洛斯","红人鱼","卡雷多哈特","露露卡洛斯"]
 const TINT=[Color("8cecff"),Color("d9aaff"),Color("78beff"),Color("60ffdf"),Color("93edff"),Color("ff556b"),Color("e08aff"),Color("fff1a4")]
-const MAXIMUM=[20400.,22600.,21800.,57800.,56500.,14700.,70490.,68495.]
+const MAXIMUM=[20400.,22600.,21800.,54900.,53700.,14700.,67000.,65100.]
 const DECK=[
 	["摇篮泡沫","珊瑚之锤","碎珠连星","追潮连锤"],
 	["回声剑阵","月弧突刺","离歌三叠","弦月协奏"],
@@ -95,7 +95,6 @@ func deploy(g,id):
 	g.hold_time=-1.
 	g.lunge=0.
 	g.stagger=0.
-	g.streak=0.
 	for key in ["broken","snare","silenced","immune","fragile","flash","jam_break","attack","swing","tether","commandeer","big_hit","note"]:
 		g.timers[key]=0.
 	escort={}
@@ -306,7 +305,7 @@ func advance(g,a,dt):
 			a.p=a.from.lerp(a.target,smoothstep(0.,1.,1.-a.left/a.span))
 			if not a.contact and Geometry2D.get_closest_point_to_segment(g.pos,before,a.p).distance_to(g.pos)<45:
 				a.contact=true
-				g.hurt(103. if a.minor else (274. if late else 252.),true,114.)
+				g.hurt(103. if a.minor else (274. if late else 252.),true,114.,null,-a.axis)
 			if int(a.age*39.)!=int((a.age-dt)*39.):
 				echoes.append({"id":id,"p":before,"face":a.face,"minor":a.minor,"lean":-a.face*clampf(atan2(-a.axis.y,absf(a.axis.x)),-.78,.78),"life":.21})
 			if not a.left:
@@ -703,7 +702,7 @@ func process_waves(g,dt):
 					dist=minf(dist,g.pos.distance_to(Geometry2D.get_closest_point_to_segment(g.pos,w.path[i-1],w.path[i])))
 		if not w.hit and dist<w.r:
 			w.hit=true
-			g.hurt(88. if w.minor else (235. if g.phase==3 else 189.),true,105.)
+			g.hurt(88. if w.minor else (235. if g.phase==3 else 189.),true,105.,null,w.p-g.pos)
 	waves=waves.filter(func(w):return w.life>0.)
 
 func whip_count(w):

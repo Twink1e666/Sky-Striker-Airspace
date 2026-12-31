@@ -45,7 +45,6 @@ func enter_room(g,index):
 	if g.fusion: g.fusion.transition()
 	g.boss_mark={}
 	g.stagger=0.
-	g.streak=0.
 	for key in ["broken","snare","silenced","immune","fragile","flash","jam_break","swing","tether","commandeer","big_hit","note","memory"]:
 		g.timers[key]=0.
 	g.timers.inv=maxf(g.cd("inv"),.82)
@@ -181,7 +180,7 @@ func service(g,m,dt):
 			var old=m.p
 			m.p=m.from.lerp(Vector2(m.from.x,742),u*u)
 			if Geometry2D.get_closest_point_to_segment(g.pos,old,m.p).distance_to(g.pos)<38. and not g.cd("inv") and not g.cd("eagle"):
-				g.hurt(98.)
+				g.hurt(98.,true,220,null,Vector2.UP)
 				g.fx("burst",m.p,c,83,.25)
 				m.gone=true
 				return
@@ -215,7 +214,7 @@ func service(g,m,dt):
 			if id==STOVE:
 				var length=flame_length(m)
 				if not m.fire_cd and length>5. and Geometry2D.get_closest_point_to_segment(g.pos,m.p,m.p+m.axis*length).distance_to(g.pos)<26.:
-					g.hurt(84.)
+					g.hurt(84.,true,220,null,-m.axis)
 					m.fire_cd=.29
 			if not m.left:
 				if m.used>=2 or m.age>10.: action(m,"leave",.82)

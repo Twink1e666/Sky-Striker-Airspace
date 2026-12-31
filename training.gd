@@ -2,6 +2,7 @@ extends "res://flight.gd"
 
 const DUMMY_HP=100000.
 var lab=false
+var lab_page=0
 var console_open=false
 var slot=0
 var speed_index=0
@@ -23,6 +24,7 @@ var manual_step=false
 
 func begin(use_preview=false):
 	lab=false
+	lab_page=0
 	console_open=false
 	frozen=false
 	manual_step=false
@@ -46,11 +48,12 @@ func lab_kind():
 
 func hidden_lab(_kind): pass
 func lab_secrets(): pass
-func lab_secret_panel(): return false
+func lab_secret_panel(): pass
 func lab_button(_id): return false
 
 func start_lab(kind=0):
 	var stay_open=lab and console_open
+	var previous_page=lab_page
 	var f=kit.form if lab and not roze else 0
 	var loadout=kit.hand.duplicate() if lab else [2,3,9]
 	var mounts=kit.mounts.duplicate() if lab else Kit.MOUNT.duplicate()
@@ -75,6 +78,7 @@ func start_lab(kind=0):
 			pos=Vector2(460,411)
 	lab=true
 	console_open=stay_open
+	if stay_open and previous_page==1: lab_page=1
 	kit.hand=loadout
 	kit.mounts=mounts
 	for i in 3:
@@ -150,6 +154,9 @@ func _input(event):
 	super(event)
 
 func run_option(id):
+	if id in [101,102]:
+		lab_page=id-101
+		return
 	if id==213 and fusion and slot<3:
 		kit.hand[slot]=13
 		kit.ephemeral[slot]=false
@@ -249,6 +256,7 @@ func run_option(id):
 func _process(delta):
 	if lab and screen=="fight":
 		if console_open or wait_release:
+			position=Vector2.ZERO
 			wait_release=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 			queue_redraw()
 			return
@@ -350,7 +358,7 @@ func option(id,x,y,w,title,on=false,enabled=true):
 	var rect=Rect2(x,y,w,41)
 	if enabled: buttons.append({"id":id,"rect":rect})
 	var hover=enabled and rect.has_point(get_local_mouse_position())
-	panel(x,y,w,41,LIME if hover else (Color("165663") if on else NAVY),MINT if on else DIM)
+	panel(x,y,w,41,LIME if hover else (Color("165663") if on else NAVY),MINT if on else Color("375677"))
 	mid(x+w*.5,y+27,title,16,INK if hover else ((MINT if on else WHITE) if enabled else Color("687286")),w-6)
 
 func _draw():
@@ -363,47 +371,87 @@ func _draw():
 				panel(232,742,976,42,PANEL,MINT)
 				mid(720,770,"F1 调试     R 重置     "+key_text(KEY_X)+" 切模式     中键放木桩     Shift + 中键移除     "+("P 继续    . 单帧" if frozen else "P 暂停"),17,MINT,958)
 			else:
-				panel(543,140,350,33,PANEL,MINT)
-				mid(718,163,"F1 调试    R 重置    "+("P 继续   . 单帧" if frozen else "P 暂停"),15,MINT)
+				panel(1054,80,360,32,Color(PANEL,.78),MINT)
+				mid(1234,102,"F1 调试    R 重置    "+("P 继续    . 单帧" if frozen else "P 暂停"),15,MINT,340)
 		return
 	buttons.clear()
 	box(0,0,1440,810,Color("020816da"))
 	panel(114,42,1212,727,Color("061727fc"),MINT)
-	headline(152,96,"LAB   /   训练场",30,MINT)
-	if lab_secret_panel(): return
-	label(465,94,"模拟暂停     ·     先选槽位，再选魔法     ·     机载槽仅限四种机载魔法",17,DIM)
-	for i in 5: option(i,154+i*189,122,179,Kit.FORMS[i],not roze and not zero_active() and kit.form==i,not kit.sealed)
-	option(22,1099,122,182,mode_title(),melee,kit.form!=0 or zero_active())
-	for i in 4:
-		var id=kit.hand[i] if i<3 else kit.mounts[kit.form]
-		if i==3 and zero_active():
-			option(8,1006,176,275,"4    交闪零式",false,false)
-			continue
-		if i==3 and special_mount():
-			option(8,1006,176,275,"4    "+Rig.MOUNTS[kit.form],false,false)
-			continue
-		option(5+i,154+i*284,176,275,("%d    "%(i+1))+("空槽" if id<0 else Kit.CARDS[id]),i==slot,i<3 or kit.form!=0)
-	if fusion: option(213,154+6*162,282,154,Kit.CARDS[13],false,slot<3)
-	for i in 13: option(9+i,154+i%7*162,233+floori(i/7.)*49,154,Kit.CARDS[i],false,slot!=3 or (not roze and kit.form!=0 and i in [2,3,4,5]))
-	option(49,1126,330 if fusion else 282,154,"停自然回能",stop_regen)
+	headline(154,96,"LAB   /   训练场",30,MINT)
+	option(101,696,63,182,"武装配置",lab_page==0)
+	option(102,897,63,182,"战场调试",lab_page==1)
 	lab_secrets()
-	label(154,363,"机体调试     /     HP %d     EN %d     墓地 %d"%[hp,energy,kit.grave.size()],18,MINT)
-	var texts=["锁生命","锁能量","重置技能冷却","固定手牌","速度 ×"+str([1.,.5,.25][speed_index]),"EN 归零","EN 500","EN 620","EN 充满","HP 充满","HP 500","单靶重置","三靶编队","清空靶场","移动靶","来弹 "+["关","250","350","500"][incoming],"清零伤害","模拟泽克","模拟汉普","清弹灭火","墓地 +3"]
-	for i in texts.size():
-		var lit=[immortal,infinite,instant_cd,pinned,speed_index!=0][i] if i<5 else (i==14 and patrol or i==15 and incoming>0)
-		option(i+23,154+i%6*189,382+floori(i/6.)*50,179,texts[i],lit)
-	option(46,721,532,179,"补给充满")
-	option(47,910,532,179,"清空墓地")
-	option(48,1099,532,179,"重演节制换装" if arena==Arena.AZALEA else "重演交叉斩" if arena==Arena.ZEKE else ("重演落弹" if arena==Arena.HAMP else "解除策反"))
+	ln(154,126,1282,126,Color("324d67"))
+	match lab_page:
+		0: equipment_console()
+		1: field_console()
+		2: lab_secret_panel()
+	ln(154,668,1282,668,Color("324d67"))
+	option(45,154,690,184,"返回大厅")
+	label(382,717,"R  重置对局      P  暂停      .  单帧推进",16,DIM)
+	option(44,964,690,317,"F1    /    开始或继续训练",true)
+
+func equipment_console():
+	label(155,167,"机体",19,MINT)
+	label(253,166,"切换机体后可调整手牌和机载魔法",16,DIM)
+	for i in 5:
+		var x=154+i*189
+		option(i,x,188,179,"        "+Kit.FORMS[i],not roze and not zero_active() and kit.form==i,not kit.sealed)
+		portrait(i,Vector2(x+49,208),17,true)
+	option(22,1099,188,182,mode_title(),melee,kit.form!=0 or zero_active())
+	label(155,279,"槽位",19,MINT)
+	label(253,278,"选择槽位，再点击下方魔法",16,DIM)
+	for i in 4:
+		var x=154+i*284
+		var fixed=i==3
+		var card=kit.mounts[kit.form] if fixed else kit.hand[i]
+		var special=fixed and (zero_active() or special_mount())
+		var caption=Kit.CARDS[card] if card>=0 else "空槽"
+		if special: caption="交闪零式" if zero_active() else Rig.MOUNTS[kit.form]
+		option(5+i,x,300,275,key_text(HAND_KEYS[i])+"    "+caption,i==slot,not fixed or (kit.form!=0 and not special))
+	label(155,393,"魔法",19,MINT)
+	label(253,392,"机载槽仅限亮起的四种魔法" if slot==3 else "当前选择    手牌 %d"%(slot+1),16,ICE)
+	var preview_id=-1
+	var pointer=get_local_mouse_position()
+	for i in (14 if fusion else 13):
+		var x=154+i%7*162
+		var y=413+floori(i/7.)*82
+		var card_rect=Rect2(x,y,154,72)
+		var enabled=slot!=3 or (not roze and kit.form!=0 and i in [2,3,4,5])
+		var hover=card_rect.has_point(pointer)
+		if hover: preview_id=i
+		if enabled: buttons.append({"id":213 if i==13 else i+9,"rect":card_rect})
+		var chosen=i==(kit.hand[slot] if slot<3 else kit.mounts[kit.form])
+		panel(x,y,154,72,Color("1a4057") if chosen or hover else NAVY,LIME if hover and enabled else (MINT if chosen else Color.TRANSPARENT))
+		paint_art(i,Vector2(x+77,y+25),37)
+		if not enabled: box(x,y,154,72,Color("07112799"))
+		mid(x+77,y+64,Kit.CARDS[i],16,MINT if chosen else (WHITE if enabled else DIM),149)
+	if preview_id<0: preview_id=kit.hand[slot] if slot<3 else kit.mounts[kit.form]
+	if preview_id>=0:
+		label(155,624,Kit.CARDS[preview_id],18,GOLD)
+		label(333,624,Kit.DESC[preview_id],17,ICE,948)
+
+func field_console():
+	label(155,167,"机体调试",19,MINT)
+	label(315,166,"HP  %d      EN  %d      墓地  %d"%[hp,energy,kit.grave.size()],16,ICE)
+	var toggles=["锁生命","锁能量","重置技能冷却","固定手牌","速度 ×"+str([1.,.5,.25][speed_index]),"停自然回能"]
+	var states=[immortal,infinite,instant_cd,pinned,speed_index!=0,stop_regen]
+	for i in 6: option(23+i if i<5 else 49,154+i*189,185,179,toggles[i],states[i])
+	var resources=["EN 归零","EN 500","EN 620","EN 充满","HP 充满","HP 500"]
+	for i in 6: option(28+i,154+i*189,237,179,resources[i])
+	label(155,322,"靶场",19,MINT)
+	label(315,321,"鼠标中键放置木桩，Shift + 中键移除",16,DIM)
+	var targets=["单靶重置","三靶编队","清空靶场","移动靶","来弹 "+["关","250","350","500"][incoming],"清零伤害"]
+	for i in 6: option(34+i,154+i*189,340,179,targets[i],(i==3 and patrol) or (i==4 and incoming>0))
+	for i in 4: option([42,43,46,47][i],154+i*189,392,179,["清弹灭火","墓地 +3","补给充满","清空墓地"][i])
+	var replay="重演节制换装" if arena==Arena.AZALEA else ("重演交叉斩" if arena==Arena.ZEKE else ("重演落弹" if arena==Arena.HAMP else "解除策反"))
+	option(48,910,392,179,replay)
+	if arena==Arena.HAMP: option(50,1099,392,182,"重演纵向连射")
+	label(155,480,"首领模拟",19,MINT)
+	label(315,479,"重演招式会重置首领，训练不影响主线进度",16,DIM)
+	for i in 4:
+		option([40,41,51,52][i],154+i*284,497,275,["泽克","汉普","阿泽莉亚","阿泽莉亚 · 节制"][i],lab_kind()==i+1)
 	if arena==Arena.AZALEA:
-		label(155,615,"重演招式",17,AZ_VIOLET)
 		for j in AZ_MOVES.size():
 			var move=AZ_MOVES.keys()[j]
-			option(53+j,250+j*103,588,98,AZ_MOVES[move],az_move==move)
-	else: label(155,624,"A    导弹 / 火焰刀波 / 水炮 / 飞拳       B    激光 / 爆炎十字 / 回旋水刃 / 延伸重拳",18,ICE)
-	label(155,658,"P 暂停后按句号逐帧推进      R 重置对局      重演招式将重置首领      训练不影响主线进度",16,DIM)
-	option(51,401,690,166,"模拟阿泽莉亚",arena==Arena.AZALEA and phase==1)
-	option(52,578,690,166,"模拟节制",arena==Arena.AZALEA and phase==2)
-	if arena==Arena.HAMP: option(50,755,690,198,"重演纵向连射")
-	option(45,154,690,234,"返回大厅")
-	option(44,964,690,317,"F1    /    开始或继续训练",true)
+			option(53+j,154+j%5*227,551+floori(j/5.)*50,218,AZ_MOVES[move],az_move==move)
